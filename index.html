@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imperium: The Civil Wars</title>
+<meta name="claude:search" content="Imperium: The Civil Wars is a Roman grand-strategy board game played on a 3D map of the Empire. Rival dynasties raise legions, found and grow cities, marry for alliances, hire assassins and hold the Imperial Watch against Hun hordes, aiming to unify Rome under one emperor. Play against CPU houses of three difficulties, pass-and-play with friends, or online. A turn-based wargame in the spirit of classic conquest board games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;0,800;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --marble:#f4eee3;--marble2:#e9e0cf;--ink:#24190f;--muted:#6f6150;--line:#cbb894;--gold:#b0852c;--gold2:#e0bd65;
+  --tyr:#64173f;--tyr2:#8a2458;--red:#a5262c;--green:#2b7a4b;--blue:#245f9a;--sea:#0b2a3a;
+  --panel:rgba(247,242,233,.95);--shadow:0 12px 32px rgba(18,10,2,.38);--r:12px;
+  --serif:'Cinzel',Georgia,'Times New Roman',serif;--sans:'Alegreya Sans','Segoe UI',system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--sea);color:var(--ink);font:16px/1.4 var(--sans);-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,[tabindex]:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
+svg.i{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em;flex:none}
+.hidden{display:none!important}
+#board{position:fixed;inset:0;width:100%;height:100%;display:block;background:radial-gradient(ellipse at 50% 40%,#1a4a5c 0%,#0b2a3a 55%,#06161f 100%);touch-action:none}
+#board.dragging{cursor:grabbing}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:2}
+#hud>*{pointer-events:auto}
+.panel{background:var(--panel);border:1px solid rgba(176,133,44,.45);border-radius:var(--r);box-shadow:var(--shadow)}
+h1,h2,h3{font-family:var(--serif);margin:0;line-height:1.08;letter-spacing:.02em}
+
+/* ---- top bar ---- */
+#top{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:8px;align-items:stretch;pointer-events:none;flex-wrap:wrap}
+#top>*{pointer-events:auto}
+#who{display:flex;align-items:center;gap:10px;padding:6px 14px 6px 6px}
+.crest{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font:900 19px var(--serif);box-shadow:inset 0 0 0 2px rgba(255,255,255,.55),0 0 0 2px var(--gold),0 3px 8px rgba(0,0,0,.35);flex:none;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.crest.sm{width:26px;height:26px;font-size:12px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5),0 0 0 1.5px var(--gold)}
+#who b{display:block;font:700 18px var(--serif)}
+#who span{font-size:13px;color:var(--muted)}
+.stat{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:15px;position:relative}
+.stat b{font:800 20px var(--sans)}
+.stat small{display:block;font-size:12px;color:var(--muted);line-height:1.1}
+.stat .ic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--marble2);color:var(--gold);flex:none}
+#apprBar{position:absolute;left:12px;right:12px;bottom:4px;height:4px;border-radius:2px;background:#e2d6bf;overflow:hidden}
+#apprBar i{display:block;height:100%;border-radius:2px}
+#taxPips{display:flex;gap:3px}
+#taxPips button{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--marble2);font:800 12px var(--sans);color:var(--muted);transition:.15s}
+#taxPips button.on{background:var(--tyr);color:#fff;box-shadow:0 2px 6px rgba(100,23,63,.5)}
+#taxPips button:disabled{opacity:.45;cursor:not-allowed}
+#nav{display:flex;gap:6px;margin-left:auto;padding:5px}
+.nb{width:42px;height:42px;border-radius:10px;display:grid;place-items:center;background:var(--marble2);position:relative;color:var(--ink);transition:.15s}
+.nb:hover{background:#fff;color:var(--tyr)}
+.nb .badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font:800 11px/18px var(--sans);padding:0 4px}
+.nb.warn{animation:warn 1.4s ease-in-out infinite}
+@keyframes warn{50%{box-shadow:0 0 0 3px var(--red)}}
+.netchip{display:flex;align-items:center;gap:6px;font-size:13px;padding:0 10px;color:var(--muted)}
+
+/* ---- action ribbon ---- */
+#ribbon{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;display:flex;gap:6px;padding:6px;align-items:center}
+.rb{display:flex;align-items:center;gap:5px;height:44px;padding:0 12px;border-radius:10px;background:var(--marble2);font:800 15px var(--sans);transition:.15s;position:relative}
+.rb:hover{background:#fff}
+.rb.on{background:var(--tyr);color:#fff}
+.rb.zero{opacity:.38}
+.rb .tip{display:none}
+#endTurn{white-space:nowrap;height:48px;padding:0 20px;border-radius:12px;background:var(--tyr);color:#fff;font:700 16px var(--serif);letter-spacing:.04em;display:flex;align-items:center;gap:8px;box-shadow:0 3px 10px rgba(100,23,63,.45);margin-left:6px}
+#endTurn:hover{background:var(--tyr2)}
+#endTurn.ready{animation:pulse 1.8s ease-in-out infinite}
+#endTurn:disabled{background:#8d7f70;box-shadow:none;cursor:default;animation:none}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(224,189,101,.55)}}
+#hint{position:absolute;left:50%;transform:translateX(-50%);bottom:74px;padding:7px 14px;border-radius:20px;background:rgba(20,14,8,.78);color:#f6ecd8;font-size:14px;display:flex;gap:8px;align-items:center;white-space:nowrap;pointer-events:none;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- selection panel ---- */
+#panel{position:absolute;left:10px;bottom:12px;width:356px;max-height:calc(100vh - var(--topH,66px) - 90px);display:flex;flex-direction:column;overflow:hidden}
+#panel .ph{padding:12px 14px 8px;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+#panel .ph h2{font-size:21px}
+#panel .ph .sub{font-size:13px;color:var(--muted)}
+#panel .pb{overflow:auto;padding:10px 14px 14px;display:flex;flex-direction:column;gap:12px}
+.x{margin-left:auto;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
+.x:hover{background:var(--marble2)}
+.tags{display:flex;gap:5px;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--marble2);color:var(--muted);display:inline-flex;gap:4px;align-items:center}
+.tag.red{background:#f3d3cf;color:var(--red)}.tag.gold{background:#f3e6c2;color:#7a5a12}.tag.blue{background:#d6e4f2;color:var(--blue)}.tag.green{background:#d6ecdc;color:var(--green)}
+.sec h4{margin:0 0 6px;font:700 12px var(--sans);letter-spacing:.06em;color:var(--muted);text-transform:uppercase;display:flex;align-items:center;gap:6px}
+.pips{display:flex;gap:2px;flex-wrap:wrap}
+.pips i{width:12px;height:12px;border-radius:3px;background:#e2d6bf}
+.pips i.f{background:var(--gold)}
+.pips i.x2{background:#e6c98b}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{height:38px;padding:0 12px;border-radius:9px;background:var(--marble2);display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:14px;transition:.12s}
+.btn:hover:not(:disabled){background:#fff;color:var(--tyr)}
+.btn.pri{background:var(--tyr);color:#fff}.btn.pri:hover:not(:disabled){background:var(--tyr2);color:#fff}
+.btn.danger{color:var(--red)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn small{font-weight:600;opacity:.8}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 8px 0 4px;border-radius:8px;background:#fff;border:1px solid var(--line);font-weight:700;font-size:13px;cursor:pointer;transition:.12s}
+.chip .g{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:#fff}
+.chip.off{opacity:.45;background:var(--marble2)}
+.chip.spent{opacity:.6;cursor:default}
+.chip .mv{display:flex;gap:2px;margin-left:2px}.chip .mv i{width:5px;height:5px;border-radius:50%;background:var(--green)}.chip .mv i.u{background:#d2c6b1}
+.owner{display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px}
+
+/* ---- chronicle ---- */
+#chron{position:absolute;right:10px;top:calc(var(--topH,66px) + 10px);bottom:12px;width:350px;display:flex;flex-direction:column;overflow:hidden}
+#chron header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+#chron header h3{font-size:17px}
+#chronTabs{display:flex;gap:3px;margin-left:auto}
+#chronTabs button{font-size:12px;font-weight:800;padding:4px 8px;border-radius:7px;color:var(--muted)}
+#chronTabs button.on{background:var(--tyr);color:#fff}
+#chronList{overflow:auto;padding:6px 8px 12px;flex:1;scroll-behavior:smooth}
+.ce{display:flex;gap:8px;padding:6px 6px;border-radius:8px;font-size:14px;line-height:1.3;align-items:flex-start;border-left:3px solid transparent}
+.ce:hover{background:rgba(176,133,44,.1)}
+.ce .ci{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;flex:none;color:#fff;background:#8b7b66}
+.ce.maj{font-weight:700}
+.ce.minor{color:var(--muted);font-size:13px}
+.ce .cv{margin-top:3px;font-size:12px;font-weight:800;color:var(--tyr);display:inline-flex;gap:3px;align-items:center}
+.rsep{font:700 12px var(--serif);color:var(--gold);letter-spacing:.12em;text-align:center;margin:10px 0 4px;display:flex;align-items:center;gap:8px}
+.rsep::before,.rsep::after{content:"";height:1px;background:var(--line);flex:1}
+#chron.collapsed{display:none}
+
+/* ---- toasts & cards ---- */
+#toasts{position:absolute;top:calc(var(--topH,66px) + 14px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:min(560px,92vw)}
+.toast{pointer-events:auto;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:12px;background:rgba(24,16,9,.88);color:#f8efde;font-size:15px;box-shadow:var(--shadow);animation:tin .3s ease-out;max-width:100%}
+.toast .ti{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none}
+.toast b{font-family:var(--serif)}
+.toast.out{animation:tout .4s ease-in forwards}
+@keyframes tin{from{opacity:0;transform:translateY(-10px) scale(.97)}}
+@keyframes tout{to{opacity:0;transform:translateY(-10px)}}
+
+/* ---- modal ---- */
+#modal{position:fixed;inset:0;background:rgba(8,6,3,.55);display:grid;place-items:center;z-index:35;backdrop-filter:blur(2px)}
+#modalBox{width:min(880px,94vw);max-height:90vh;display:flex;flex-direction:column;overflow:hidden;animation:min .25s ease-out}
+@keyframes min{from{opacity:0;transform:translateY(14px) scale(.98)}}
+#modalBox>header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fff,var(--marble))}
+#modalBox>header h2{font-size:24px}
+#modalBody{overflow:auto;padding:16px 18px 20px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.card h3{font-size:16px;display:flex;gap:8px;align-items:center}
+.muted{color:var(--muted)}
+.sm{font-size:13px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:14px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;font-weight:700}
+input[type=number],select,input[type=text]{height:38px;border-radius:9px;border:1px solid var(--line);padding:0 10px;font:600 16px var(--sans);background:#fff;color:var(--ink)}
+input[type=number]{width:90px}
+.type-legendary{--tc:#c79a1d}.type-revered{--tc:#7b3fa5}.type-competent{--tc:#2b7a4b}.type-lazy{--tc:#8a8070}.type-stupid{--tc:#cc6b1f}.type-insane{--tc:#b0222a}
+.medal{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:#fff;box-shadow:inset 0 0 0 4px var(--tc,#999),0 2px 6px rgba(0,0,0,.2);color:var(--tc);flex:none}
+.medal svg{width:26px;height:26px}
+.tchip{font-size:12px;font-weight:800;color:#fff;background:var(--tc);padding:2px 8px;border-radius:9px}
+.person{display:flex;gap:10px;align-items:center}
+.person b{font-size:15px}
+.tree{display:flex;flex-direction:column;gap:14px}
+.tree .kids{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+
+/* ---- battle ---- */
+.bf{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:start}
+.side{display:flex;flex-direction:column;gap:6px}
+.side h3{font-size:16px;display:flex;gap:8px;align-items:center}
+.bu{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:8px;background:#fff;border:1px solid var(--line);font-size:13px;font-weight:700;transition:.3s}
+.bu .g{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:#fff;flex:none}
+.bu .st{margin-left:auto;color:var(--muted);font-weight:600;font-size:12px}
+.bu.dead{opacity:.35;text-decoration:line-through;filter:grayscale(1)}
+.bu.flash{background:#ffe9b3}
+.vs{font:900 28px var(--serif);color:var(--gold);align-self:center}
+#duels{margin-top:12px;display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow:auto}
+.duel{display:flex;gap:6px;align-items:center;font-size:13px;padding:4px 8px;border-radius:8px;background:var(--marble);flex-wrap:wrap;animation:tin .25s}
+.die{display:inline-grid;place-items:center;min-width:34px;height:26px;border-radius:6px;font:800 14px var(--sans);background:#fff;border:1px solid var(--line)}
+.die.ok{background:#d6ecdc;color:var(--green);border-color:#a9d4b8}.die.no{background:#f3d3cf;color:var(--red);border-color:#e3aaa3}
+.result{font:900 30px var(--serif);text-align:center;padding:8px;letter-spacing:.04em}
+
+/* ---- setup ---- */
+#setup{position:fixed;inset:0;z-index:30;overflow:auto;background:radial-gradient(ellipse at 50% -10%,rgba(224,189,101,.25),transparent 60%),linear-gradient(180deg,rgba(10,30,40,.55),rgba(6,18,25,.92));color:#f6eedf}
+#setupIn{max-width:1180px;margin:0 auto;padding:28px 18px 60px}
+#title{text-align:center;margin:6px 0 22px}
+#title h1{font:900 clamp(38px,7vw,68px)/1 var(--serif);letter-spacing:.08em;color:#f7e3ad;text-shadow:0 3px 0 #5a3d0e,0 8px 30px rgba(0,0,0,.6)}
+#title p{font:500 clamp(16px,2.2vw,22px) var(--serif);letter-spacing:.32em;color:#e8d5a6;margin:8px 0 0}
+#houses{display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:12px}
+.hc{background:rgba(247,242,233,.96);color:var(--ink);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;border:2px solid transparent;transition:.2s;position:relative;overflow:hidden}
+.hc::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--hc)}
+.hc.off{opacity:.62;filter:saturate(.4)}
+.hc h3{font-size:19px}
+.hc .cap{font-size:13px;color:var(--muted)}
+.hc .bonus{font-size:13px;line-height:1.3}
+.seg{display:flex;flex-wrap:wrap;gap:3px;background:var(--marble2);padding:3px;border-radius:10px}
+.seg button{flex:1 1 auto;height:32px;border-radius:8px;font-size:13px;font-weight:800;color:var(--muted);padding:0 6px}
+.seg button.on{background:var(--tyr);color:#fff}
+.rels{display:flex;gap:4px}
+.rels button{flex:1;height:36px;border-radius:8px;background:var(--marble2);display:grid;place-items:center;color:var(--muted)}
+.rels button.on{background:var(--gold);color:#fff}
+#setupBar{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px -12px 8px;padding:14px 12px 16px;position:sticky;bottom:0;z-index:2;background:linear-gradient(180deg,transparent,rgba(6,18,25,.9) 38%)}
+.big{height:52px;padding:0 26px;border-radius:12px;font:700 18px var(--serif);letter-spacing:.05em;display:inline-flex;align-items:center;gap:10px}
+.big.pri{background:linear-gradient(180deg,#8a2458,#5c1239);color:#fff;box-shadow:0 4px 0 #3a0b24,0 10px 24px rgba(0,0,0,.4)}
+.big.sec{background:rgba(247,242,233,.95);color:var(--ink)}
+.big:disabled{opacity:.5}
+#setupNote{text-align:center;color:#d9c9a4;font-size:14px}
+#online{margin:14px auto 0;max-width:760px;background:rgba(247,242,233,.96);color:var(--ink);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.code{font:900 28px var(--serif);letter-spacing:.2em;color:var(--tyr);user-select:all;-webkit-user-select:all}
+
+/* ---- curtain / loading ---- */
+#curtain{position:fixed;inset:0;z-index:25;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(30,18,8,.82),rgba(6,4,2,.96));color:#f6eedf;text-align:center}
+#curtain .crest{width:110px;height:110px;font-size:46px;margin:0 auto 16px}
+#curtain h1{font-size:clamp(30px,5vw,48px);color:#f7e3ad}
+#curtain p{color:#d8c7a3;font-size:17px;margin:10px 0 22px}
+#loading{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#06161f;color:#f0dfb4;font:700 20px var(--serif);letter-spacing:.1em}
+#loading .bar{width:260px;height:6px;border-radius:3px;background:#1d3a48;margin-top:14px;overflow:hidden}
+#loading .bar i{display:block;height:100%;width:0;background:var(--gold2);transition:width .2s}
+#tip{position:fixed;z-index:15;pointer-events:none;padding:8px 10px;border-radius:10px;background:rgba(20,14,8,.9);color:#f6ecd8;font-size:13px;line-height:1.35;max-width:280px;box-shadow:var(--shadow)}
+#tip b{font-family:var(--serif);font-size:15px}
+.rules h3{margin:14px 0 6px;font-size:18px;color:var(--tyr)}
+.rules p,.rules li{font-size:15px;line-height:1.5}
+.rules table{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0}
+.rules td,.rules th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
+.scroll{overflow-x:auto}
+
+@media (max-width:1240px){
+  #stRel small{display:none}
+}
+@media (max-width:900px){
+  #chron{width:300px;top:auto;height:42vh}
+  #panel{width:min(356px,calc(100vw - 20px));max-height:46vh;bottom:76px}
+  #ribbon{bottom:8px;max-width:calc(100vw - 16px);overflow-x:auto}
+  .rb{padding:0 9px}
+  #hint{bottom:66px;font-size:13px}
+  .stat small{display:none}
+  #who span{display:none}
+}
+@media (max-width:620px){
+  .stat{padding:4px 8px}.stat b{font-size:17px}
+  #taxPips button{width:26px;height:26px}
+  #chron{left:10px;right:10px;width:auto}
+  #top{gap:6px}
+  #who{padding:4px}#who>div:last-child{display:none}
+  #stRel{display:none}
+  .crest{width:38px;height:38px}
+  #nav{padding:3px;gap:4px}.nb{width:36px;height:36px}
+  #ribbon{gap:4px;padding:4px;overflow:visible}
+  .ri{min-width:38px;height:42px;padding:0 4px}.ri small{display:none}.ri.zero{display:none}
+  #endTurn{height:44px;padding:0 12px;font-size:14px;margin-left:2px}
+  .bf{grid-template-columns:1fr}.vs{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="board" aria-label="Map of the Roman Empire"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="top">
+    <div id="who" class="panel"><div class="crest" id="crest">A</div><div><b id="houseName">House</b><span id="roundTxt">Round 1</span></div></div>
+    <div class="stat panel" id="stDen" data-tip="den"><div class="ic" data-i="coin"></div><div><b id="den">0</b><small id="denDelta"></small></div></div>
+    <div class="stat panel" id="stAppr" data-tip="appr"><div class="ic" data-i="laurel"></div><div><b id="appr">50</b><small id="standing"></small></div><div id="apprBar"><i></i></div></div>
+    <div class="stat panel" id="stTax" data-tip="tax"><div class="ic" data-i="scales"></div><div id="taxPips"></div></div>
+    <div class="stat panel" id="stRel" data-tip="rel"><div class="ic" id="relIc" data-i="sun"></div><div><b id="relName" style="font-size:15px"></b><small id="caesarTxt"></small></div></div>
+    <div id="nav" class="panel">
+      <span class="netchip hidden" id="netChip"></span>
+      <button class="nb" id="bDyn" aria-label="Dynasty" data-tip="Dynasty"><span data-i="crown"></span></button>
+      <button class="nb" id="bDip" aria-label="Diplomacy" data-tip="Diplomacy"><span data-i="scroll"></span></button>
+      <button class="nb" id="bWatch" aria-label="Imperial Watch" data-tip="Imperial Watch & the Huns"><span data-i="tower"></span></button>
+      <button class="nb" id="bChron" aria-label="Chronicle" data-tip="Chronicle (C)"><span data-i="book"></span></button>
+      <button class="nb" id="bMenu" aria-label="Menu" data-tip="Menu"><span data-i="menu"></span></button>
+    </div>
+  </div>
+  <aside id="chron" class="panel">
+    <header><span data-i="book"></span><h3>Chronicle</h3><div id="chronTabs"><button data-f="all" class="on">All</button><button data-f="big">Major</button><button data-f="war">War</button><button data-f="mine">Mine</button></div></header>
+    <div id="chronList"></div>
+  </aside>
+  <section id="panel" class="panel hidden"></section>
+  <div id="hint" class="hidden"></div>
+  <div id="ribbon" class="panel"></div>
+  <div id="toasts"></div>
+</div>
+
+<div id="modal" class="hidden"><div id="modalBox" class="panel"><header><span id="modalIc"></span><h2 id="modalTitle"></h2><button class="x" id="modalX" aria-label="Close"><span data-i="close"></span></button></header><div id="modalBody"></div></div></div>
+<div id="curtain" class="hidden"></div>
+<div id="tip" class="hidden"></div>
+
+<div id="setup" class="hidden"><div id="setupIn">
+  <div id="title"><h1>IMPERIUM</h1><p>THE CIVIL WARS</p></div>
+  <div id="houses"></div>
+  <div id="setupBar">
+    <button class="big sec hidden" id="bContinue"><span data-i="hourglass"></span>Continue</button>
+    <button class="big sec" id="bRules"><span data-i="book"></span>Rules</button>
+    <button class="big sec" id="bOnline"><span data-i="globe"></span>Online</button>
+    <button class="big pri" id="bStart"><span data-i="laurel"></span>Begin the war</button>
+  </div>
+  <div id="setupNote"></div>
+  <div id="online" class="hidden"></div>
+</div></div>
+
+<div id="loading"><div style="text-align:center">IMPERIUM<div class="bar"><i id="loadBar"></i></div><div id="loadTxt" style="font:500 14px var(--sans);letter-spacing:.05em;margin-top:10px;color:#a89a7a">Surveying the provinces…</div></div></div>
+
+<script src="js/three.min.js"></script>
+<script src="js/peerjs.min.js"></script>
+<script src="js/mapdata.js"></script>
+<script src="js/mapgen.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/rules_turn.js"></script>
+<script src="js/rules_war.js"></script>
+<script src="js/rules_cmd.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/net.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
