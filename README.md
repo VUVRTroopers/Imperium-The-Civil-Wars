@@ -4,6 +4,12 @@ A browser version of the Roman grand-strategy board game. Open `index.html` in a
 
 ## Playing
 
+- **Tutorial.** New players should start with *Tutorial* on the title screen. It plays the first three rounds of a real match as House Aurelian against three Easy CPU houses.
+  - A coach card explains each part of the game, and a pulsing gold ring marks exactly what to click.
+  - Each step moves on by itself once you've done it.
+  - It covers the treasury, approval, taxes, the dynasty, recruiting, attacking and battles, founding a city, marriage alliances, investing, the Imperial Watch and diplomacy.
+  - When it ends, the match is yours to finish. You can skip a step or end the tutorial at any time.
+  - A tutorial in progress never overwrites your saved game.
 - **Setup screen.** Each of the eight houses can be set to *Off*, *Human*, or CPU *Easy* / *Normal* / *Hard*. Pick a religion for each house; for CPUs, the dice button lets them choose their own.
 - **Houses set to Off** are skipped, as the "smaller parties" rules describe:
   - Their capital holds 1 Cataphract and 3 Limitanei.

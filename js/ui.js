@@ -338,8 +338,9 @@
   function confirmBox(title, text, yes, ic) {
     return new Promise(res => {
       openModal(title, ic || 'info', '<p style="font-size:16px;margin:0 0 14px">' + esc(text) + '</p><div class="row"><button class="btn pri" id="cbYes">' + esc(yes || 'Confirm') + '</button><button class="btn" id="cbNo">Cancel</button></div>', b => {
-        b.querySelector('#cbYes').onclick = () => { closeModal(); res(true); };
-        b.querySelector('#cbNo').onclick = () => { closeModal(); res(false); };
+        // resolve before closing: closing fires onClose, which would otherwise answer "no" first
+        b.querySelector('#cbYes').onclick = () => { res(true); closeModal(); };
+        b.querySelector('#cbNo').onclick = () => { res(false); closeModal(); };
       }, { kind: 'confirm', onClose: () => res(false) });
     });
   }
@@ -378,6 +379,7 @@
     applyHighlights(); panel(); hint(); BD.refreshBadges();
   }
   U.setSel = setSel;
+  U.selected = () => sel ? { rid: sel.rid, ids: sel.ids.slice() } : null;
   const oddsCache = {};
   function applyHighlights() {
     reach = null;

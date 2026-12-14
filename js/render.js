@@ -823,6 +823,10 @@
     opt = opt || {};
     goal.x = r.anchor[0] - W / 2; goal.z = r.anchor[1] - H / 2 + 10;
     if (opt.dist) goal.dist = opt.dist; else if (goal.dist > 640) goal.dist = 560;
+    if (opt.screenY != null) { // show the territory at this fraction of the screen height (0 = top) instead of the centre
+      const k = (0.5 - opt.screenY) * 2 * goal.dist * Math.tan(camera.fov * Math.PI / 360) / Math.max(0.3, Math.sin(goal.pitch));
+      goal.x += Math.sin(goal.yaw) * k; goal.z += Math.cos(goal.yaw) * k;
+    }
     clampGoal();
   };
   Bd.focusIfFar = function (rid) { // keep the action on screen without jerking the view

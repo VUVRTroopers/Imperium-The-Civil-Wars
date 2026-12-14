@@ -135,7 +135,7 @@
 
   // ------------------------------------------------------------------ saving
   function snapshot() { const S = Object.assign({}, GM.S, { fx: [] }); return JSON.stringify({ v: 1, S, seats: GM.mode === 'host' ? GM.seats : null }); }
-  function autosave() { if (GM.mode !== 'client' && GM.S && GM.S.phase === 'play') store.set(SAVE_KEY, snapshot()); }
+  function autosave() { if (GM.tutorial) return; if (GM.mode !== 'client' && GM.S && GM.S.phase === 'play') store.set(SAVE_KEY, snapshot()); } // a tutorial in progress never replaces a real save
   GM.save = () => GM.mode !== 'client' && GM.S ? store.set(SAVE_KEY, snapshot()) : false;
   GM.exportText = () => snapshot();
   GM.importText = function (txt) {
@@ -153,7 +153,9 @@
   }
 
   // ------------------------------------------------------------------ starting a game
-  function begin(S) {
+  function begin(S, tutorial) {
+    if (root.IMP_TUT) root.IMP_TUT.stop(false, true); // any new or loaded game ends a running tutorial
+    GM.tutorial = !!tutorial; // set before the first turn starts, so the tutorial match never autosaves over a real save
     GM.S = S; AI.reset(); GM.turnShown = null; GM.busy = false; GM.skipAnim = false; GM.curtainUp = false;
     const humans = S.order.filter(localHuman);
     GM.viewer = humans.length > 1 && GM.mode === 'local' ? null : humans[0] || null; // hot-seat: always open behind the curtain
@@ -178,6 +180,7 @@
     return players;
   }
   GM.toSetup = function () {
+    if (root.IMP_TUT) root.IMP_TUT.stop(false, true);
     NET.close();
     GM.S = null; GM.mode = 'local'; GM.seats = {}; GM.mySeats = []; GM.lobby = null;
     if (U.modalOpen()) U.closeModal();
@@ -220,6 +223,20 @@
       if (!GM.importText(txt)) { $('setupNote').textContent = 'The saved game could not be read.'; store.del(SAVE_KEY); }
     };
     $('bRules').onclick = () => U.openRules();
+    $('bTut').onclick = () => {
+      if (GM.mode !== 'local') return;
+      // a fixed, gentle match: House Aurelian against three Easy CPU houses; the rest sit out
+      const players = {
+        aurelian: { ctrl: 'human', religion: 'christianity', name: '' },
+        constantine: { ctrl: 'easy', religion: 'christianity', name: '' },
+        julian: { ctrl: 'easy', religion: 'zoroastrianism', name: '' },
+        claudius: { ctrl: 'easy', religion: 'imperial', name: '' }
+      };
+      const S = R.newGame({ seed: 20261214, players });
+      GM.mode = 'local';
+      begin(S, true);
+      root.IMP_TUT.start(GM);
+    };
     $('bOnline').onclick = () => { const o = $('online'); o.classList.toggle('hidden'); if (!o.classList.contains('hidden')) onlinePanel(); };
   }
 
