@@ -135,7 +135,7 @@
     { id: 'numidia', name: 'Numidia', seeds: [[6.4, 35.6]] },
     { id: 'africa', name: 'Africa', seeds: [[9.8, 35.7]] },
     { id: 'leptis', name: 'Leptis Magna', seeds: [[13.6, 31.6]], house: 'severus' },
-    { id: 'cyrenaica', name: 'Cyrenaica', seeds: [[21.5, 31.9]] },
+    { id: 'cyrenaica', name: 'Cyrenaica', seeds: [[21.5, 31.9], [18.6, 30.6], [24.8, 31.6]] },
     { id: 'alexandria', name: 'Alexandria', seeds: [[30.3, 30.6]], house: 'flavius' },
     { id: 'aegyptus', name: 'Aegyptus', seeds: [[31.9, 26.8]] },
     { id: 'arabia', name: 'Arabia Petraea', seeds: [[35.5, 29.8]] },

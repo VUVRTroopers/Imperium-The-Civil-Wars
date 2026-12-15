@@ -84,7 +84,7 @@
         text: 'Land is taken by armies. You can recruit in your capital, in any city grown to full output, and at Noricum for the Imperial Watch.<br><br>The bar at the bottom lists what you can still do this turn; the green numbers count your options.',
         act: 'Click Recruit in the bottom bar.' },
       { id: 'rec-cards', r: 1, title: 'Choosing troops', next: 'Next', modal: 'recruit', back: 'rec-open', target: '#modalBody .grid2',
-        text: 'Each card shows a unit\'s <b>attack</b> and <b>defence</b>: in battle it hits, or blocks, on a d100 roll at or below these numbers. It also shows how far the unit <b>moves</b> and what it costs.<br><br>Your house gift, <i>Restitutor Orbis</i>, adds +10 attack against rebels, barbarians and invaders. You may keep twice as many units as you hold territories for free; beyond that you pay upkeep every turn.' },
+        text: 'Each card shows a unit\'s <b>attack</b> and <b>defence</b>: in battle it hits, or blocks, on a d100 roll at or below these numbers. It also shows how far the unit <b>moves</b> and what it costs.<br><br>Your house gift, <i>Restitutor Orbis</i>, adds +10 attack against rebels, barbarians, Huns, Franks, Goths and Persians. You may keep twice as many units as you hold territories for free; beyond that you pay upkeep every turn.' },
       { id: 'rec-e', r: 1, title: 'Recruit cavalry', modal: 'recruit', back: 'rec-open', target: '[data-buy="E"]', enter: () => { ctx.units0 = R.unitsOf(S(), P).length; },
         done: () => R.unitsOf(S(), P).length > ctx.units0,
         text: '<b>Equites</b> are fast cavalry: attack 50, defence 40, and they move two territories a turn. They cost 7 denarii.',

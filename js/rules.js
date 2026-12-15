@@ -34,7 +34,7 @@
     { ok: 25, safe: 50, mv: 1, cost: 3 }, { ok: 40, safe: 65, mv: 1, cost: 6 }, { ok: 50, safe: 75, mv: 2, cost: 9 },
     { ok: 60, safe: 80, mv: 2, cost: 12 }, { ok: 75, safe: 90, mv: 3, cost: 16 }];
   const HOUSES = [
-    { id: 'aurelian', name: 'Aurelian', nomen: 'Aurelius', fem: 'Aurelia', cap: 'thracia', color: '#c0392b', bonus: 'Restitutor Orbis', bonusText: '+10 attack for all units against rebels, barbarians, Huns, Franks, Goths, Picts and Persians.' },
+    { id: 'aurelian', name: 'Aurelian', nomen: 'Aurelius', fem: 'Aurelia', cap: 'thracia', color: '#c0392b', bonus: 'Restitutor Orbis', bonusText: '+10 attack for all units against rebels, barbarians, Huns, Franks, Goths and Persians.' },
     { id: 'constantine', name: 'Constantine', nomen: 'Constantius', fem: 'Constantia', cap: 'belgica', color: '#2f5fc4', bonus: 'Deus Vult', bonusText: 'Christianity bonus doubled: +20% denarii and +6 approval per turn.' },
     { id: 'julian', name: 'Julian', nomen: 'Julius', fem: 'Julia', cap: 'syria', color: '#1e8f52', bonus: 'Apostasy', bonusText: 'While not Christian, +10 defense for all units against Christians.' },
     { id: 'severus', name: 'Severus', nomen: 'Severus', fem: 'Severa', cap: 'leptis', color: '#e07b22', bonus: 'Breadbasket', bonusText: 'Newly founded cities start at 4 denarii instead of 3.' },

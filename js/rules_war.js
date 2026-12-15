@@ -143,7 +143,7 @@
     if (!H(S, o)) return a;
     const fo = foe.owner;
     const fRel = religionOf(S, fo);
-    if (hasBonus(S, o, 'aurelian') && R.isFaction(fo)) a += 10;
+    if (hasBonus(S, o, 'aurelian') && R.isFaction(fo) && fo !== 'picts') a += 10; // the manual's list leaves out the Picts
     if (hasBonus(S, o, 'flavius') && fo === 'rebels') a += 30;
     if (hasBonus(S, o, 'theodosius') && H(S, o).religion === 'christianity' && fRel !== 'christianity') a += 10;
     if (hasBonus(S, o, 'maximus') && isShip(u)) a += 10;
@@ -154,6 +154,8 @@
     const o = u.owner;
     if (u.watch || (u.loc === 'noricum' && R.isFaction(foe.owner) && foe.owner === 'huns')) d += R.watchDefMod(S);
     if (!H(S, o)) return d;
+    const V = S.cfg && S.cfg.variant; // variant switch (off by default): defenders of their own city fight from the walls
+    if (V && V.cityDef && S.regions[u.loc] && S.regions[u.loc].owner === o && S.regions[u.loc].city) d += V.cityDef;
     if (hasBonus(S, o, 'julian') && H(S, o).religion !== 'christianity' && religionOf(S, foe.owner) === 'christianity') d += 10;
     return d;
   }
@@ -316,7 +318,7 @@
   function sack(S, hid, rid, rebelHeld, prevOwner) {
     const c = S.regions[rid].city;
     const loot = Math.ceil(c.size / 2), before = c.size;
-    c.size = Math.max(1, Math.floor(c.size / 2));
+    c.size = Math.max(1, Math.floor(c.size / 2)); c.sackedR = S.round;
     const h = H(S, hid); h.denarii += loot; h.stats.sacks++;
     addAppr(S, hid, rebelHeld ? 30 : 20, 'Sack');
     if (prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped) addAppr(S, prevOwner, -20, 'City sacked');

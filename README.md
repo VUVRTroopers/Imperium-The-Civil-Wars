@@ -50,7 +50,7 @@ A browser version of the Roman grand-strategy board game. Open `index.html` in a
   - Every surviving house must be sworn to one emperor.
   - Every territory must hold a city of his bloc, except Hibernia, Caledonia, Frisii, Gepidi, Bohemia, Dacia, Crimea and Noricum.
 - **Fealty** can only be left by swearing it to someone else.
-- **Invaders** (Huns, Franks, Goths, Picts, Persians) sack a city and move on (output halved, owner −20 approval). The owner keeps the territory. A ruined city (output 1) is not raided again, so raiders with nothing left to plunder withdraw. I added this so a city isn't re-sacked for nothing.
+- **Invaders** (Huns, Franks, Goths, Picts, Persians) march on the richest city they can reach and sack the first city worth plundering on the way (output halved, owner −20 approval). Then they go home with the plunder. The owner keeps the territory. This is our reading of the manual's "attack the richest holdings they can find"; it replaced an earlier reading in which raiders moved on to the next city, which let hordes pile up and swamp every house. A ruined city (output 1) holds nothing worth taking and is not raided; a band that finds nothing to plunder withdraws after two rounds.
 - **Retaking your own revolted city** counts as a sack: you get loot, its output is halved, and you gain +30 approval.
 
 ## Files

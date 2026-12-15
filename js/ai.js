@@ -19,8 +19,9 @@
     if (!m || m.round !== S.round || m.seed !== S.seed) m = mem[hid] = { round: S.round, seed: S.seed, n: 0, bad: new Set(), done: {}, moved: new Set() };
     return m;
   }
-  const D = (S, hid) => DIFF[H(S, hid).ctrl] || DIFF.normal;
-  const rand = Math.random;
+  const D = (S, hid) => (AI.profiles && AI.profiles[hid]) || DIFF[H(S, hid).ctrl] || DIFF.normal; // AI.profiles: per-house overrides for automated balance tests
+  AI.DIFF = DIFF;
+  const rand = () => (AI.rng || Math.random)(); // AI.rng: optional seeded source for repeatable test runs
 
   AI.chooseReligion = function (hid, ctrl) {
     const pref = { aurelian: 'imperial', constantine: 'christianity', julian: 'zoroastrianism', severus: 'baal', theodosius: 'christianity', maximus: 'christianity', flavius: 'imperial', claudius: 'imperial' }[hid];
@@ -175,17 +176,19 @@
     let lvl = 'normal';
     const pr = R.settle(S, hid, true);
     const canRevolt = R.productive(S, hid).some(r => !R.isCapital(S, r, hid));
-    if (!canRevolt) lvl = a > 45 && d === DIFF.hard ? 'high' : 'normal';
+    const hard = d === DIFF.hard; // Hard keeps approval in the safe band: fewer revolts, more free upkeep
+    if (!canRevolt) lvl = a > (hard ? 60 : 45) && hard ? 'high' : 'normal';
     else if (a <= 30) lvl = 'token';
-    else if (a <= 47) lvl = 'low';
-    else if (a >= 80 && d !== DIFF.easy) lvl = 'high';
-    else if (a >= 66 && pr.after < 8 && d === DIFF.hard) lvl = 'high';
+    else if (a <= (hard ? 54 : 47)) lvl = 'low';
+    else if (a >= (hard ? 76 : 80) && d !== DIFF.easy) lvl = 'high';
+    else if (a >= 68 && pr.after < 8 && hard) lvl = 'high';
     if (d === DIFF.easy && rand() < 0.3) lvl = ['low', 'normal', 'high'][Math.floor(rand() * 3)];
-    if (pr.after < 0 && a > 40) lvl = 'high';
+    if (pr.after < 0 && a > (hard ? 58 : 40)) lvl = 'high';
     if (lvl === h.tax) return null;
     return { type: 'setTax', level: lvl };
   }
 
+  function garrisonWeak(S, hid, rid) { return unitsAt(S, rid, u => u.owner === hid && onLand(u) && !isSpy(u)).length < 6; }
   function reserveOf(S, hid) { const pr = R.settle(S, hid, true); return Math.max(4, pr.upkeep * 2 + 2); }
 
   function gEconomy(S, hid, m, d) {
@@ -202,10 +205,11 @@
     // capital to maximum
     const cap = own.find(r => R.isCapital(S, r, hid));
     const army = unitsOf(S, hid, u => onLand(u) && !isSpy(u) && !u.watch).length;
-    if (cap && (S.round >= 6 || army >= 4)) { const c = S.regions[cap].city; if (c.size < c.max && h.denarii >= R.investCost + reserve && !m.bad.has('i' + cap)) { const n = Math.min(c.max - c.size, Math.floor((h.denarii - reserve) / R.investCost)); if (n > 0 && (S.round > 1 || d === DIFF.hard)) { if (n >= c.max - c.size) m.bad.add('i' + cap); return { type: 'invest', region: cap, n: Math.min(n, 2) }; } } }
+    const burnt = c => c.sackedR != null && c.sackedR >= S.round - 2; // sacked lately: rebuilding is wasted while raiders return
+    if (cap && (S.round >= 6 || army >= 4)) { const c = S.regions[cap].city; if (c.size < c.max && !(burnt(c) && garrisonWeak(S, hid, cap)) && h.denarii >= R.investCost + reserve && !m.bad.has('i' + cap)) { const n = Math.min(c.max - c.size, Math.floor((h.denarii - reserve) / R.investCost)); if (n > 0 && (S.round > 1 || d === DIFF.hard)) { if (n >= c.max - c.size) m.bad.add('i' + cap); return { type: 'invest', region: cap, n: Math.min(n, 2) }; } } }
     // other cities when wealthy
     if (h.denarii > 26 + reserve) {
-      const cs = R.citiesOf(S, hid).filter(r => { const c = S.regions[r].city; return c.size < c.max && !c.revolt && !m.bad.has('i' + r); }).sort((a, b) => S.regions[b].city.size - S.regions[a].city.size);
+      const cs = R.citiesOf(S, hid).filter(r => { const c = S.regions[r].city; return c.size < c.max && !c.revolt && !m.bad.has('i' + r) && !(burnt(c) && garrisonWeak(S, hid, r)); }).sort((a, b) => S.regions[b].city.size - S.regions[a].city.size);
       if (cs.length) { const r = cs[0]; const c = S.regions[r].city; const n = Math.min(c.max - c.size, Math.floor((h.denarii - 20 - reserve) / R.investCost), 3); if (n > 0) return { type: 'invest', region: r, n }; m.bad.add('i' + r); }
     }
     return null;
@@ -254,7 +258,7 @@
       for (const y of reg(x).landAdj) {
         if (seen.has(y)) continue; seen.add(y);
         const st = S.regions[y];
-        if (y !== 'noricum' && st.owner !== hid && reg(y).kind !== 'fringe') return true;
+        if (y !== 'noricum' && st.owner !== hid && !(st.owner && friendly(S, hid, st.owner)) && reg(y).kind !== 'fringe') return true; // a friendly house's land is no frontier
         if (st.owner === hid || (st.owner && friendly(S, hid, st.owner))) q.push(y);
       }
     }
@@ -521,6 +525,13 @@
     if (!others.length) return null;
     const ranked = others.map(k => ({ k, p: power(S, k) })).sort((a, b) => b.p - a.p);
     // emperor duties
+    const unified = others.every(k => H(S, k).liege === hid || H(S, k).skipped);
+    for (const k of others) {
+      const g = H(S, k); if (g.liege !== hid) continue;
+      const bare = R.ownedRegions(S, k).filter(r => !S.regions[r].city && !R.EXEMPT.includes(r));
+      if (unified && bare.length && g.denarii < R.buildCost && h.denarii >= R.buildCost * 2 + reserveOf(S, hid)) return { type: 'gift', to: k, amount: R.buildCost - g.denarii };
+      if (g.denarii < 4 && R.settle(S, k, true).net < 0 && (g.vassalTax === 'normal' || g.vassalTax === 'high')) return { type: 'vassalTax', gov: k, level: 'low' };
+    }
     for (const k of others) { const g = H(S, k); if (g.liege === hid && g.vassalTax === 'normal' && d !== DIFF.easy && power(S, k) > mine * 0.6) return { type: 'vassalTax', gov: k, level: 'high' }; }
     // submit to a dominant power
     if (!h.liege && S.round >= 7) {

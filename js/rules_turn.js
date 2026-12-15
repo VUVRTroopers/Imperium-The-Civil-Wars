@@ -346,7 +346,11 @@
     fx(S, { type: 'roundEnd', round: S.round });
     invadersAct(S);
     hordeArrives(S);
-    if (S.round >= 3) { stageHorde(S); invasionRoll(S); }
+    const V = (S.cfg && S.cfg.variant) || {}; // optional rule variants (default: the manual's rules)
+    if (S.round >= 3) {
+      if (V.huns !== false && (!V.hunEvery || (S.round - 3) % V.hunEvery === 0)) stageHorde(S);
+      if (V.invasions !== false && (!V.invEvery || (S.round - 3) % V.invEvery === 0)) invasionRoll(S);
+    }
     watchUpkeep(S);
     respawn(S);
     S.proposals = S.proposals.filter(p => S.round - p.round < 2);
@@ -418,13 +422,22 @@
     return !(S.raided[f] || []).includes(rid);
   }
   function raidSack(S, f, rid) {
-    if (!raidable(S, f, rid)) return;
+    if (!raidable(S, f, rid)) return false;
     const st = S.regions[rid], c = st.city;
-    const before = c.size; c.size = Math.max(1, Math.floor(c.size / 2));
+    const before = c.size; c.size = Math.max(1, Math.floor(c.size / 2)); c.sackedR = S.round;
     (S.raided[f] = S.raided[f] || []).push(rid);
-    addAppr(S, st.owner, -20, 'City sacked');
-    log(S, st.owner, 'fire', 'The ' + FACTIONS[f].name + ' sack ' + reg(rid).name + ': its output falls from ' + before + ' to ' + c.size + '. House ' + H(S, st.owner).name + ' approval −20.', { big: true, region: rid, faction: f });
+    const pen = (S.cfg && S.cfg.variant && S.cfg.variant.raidAppr != null) ? S.cfg.variant.raidAppr : 20; // variant switch; the agreed rule is −20
+    if (pen) addAppr(S, st.owner, -pen, 'City sacked');
+    log(S, st.owner, 'fire', 'The ' + FACTIONS[f].name + ' sack ' + reg(rid).name + ': its output falls from ' + before + ' to ' + c.size + '. House ' + H(S, st.owner).name + ' approval −' + pen + '.', { big: true, region: rid, faction: f });
     fx(S, { type: 'sack', region: rid });
+    if (!(S.cfg && S.cfg.variant && S.cfg.variant.raidHome === false)) goHome(S, f, rid); // agreed reading: raiders attack the richest holdings they can find, sack one city and go home with the plunder
+    return true;
+  }
+  function goHome(S, f, rid) {
+    const ids = unitsAt(S, rid, u => u.owner === f).map(u => u.id); if (!ids.length) return;
+    for (const id of ids) delete S.units[id];
+    log(S, null, 'axe', 'Laden with plunder, the ' + FACTIONS[f].name + ' (' + ids.length + ') leave ' + reg(rid).name + ' and ride for home.', { faction: f, region: rid });
+    fx(S, { type: 'withdraw', region: rid, faction: f });
   }
   R.raidSack = raidSack;
   function landPath(S, from, to, f) {
