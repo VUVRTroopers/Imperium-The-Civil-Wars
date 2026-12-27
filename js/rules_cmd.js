@@ -107,7 +107,8 @@
     switch (p.kind) {
       case 'marriage': {
         const b = S.chars[p.bride], g = S.chars[p.groom];
-        if (!R.canGive(b) || !g || !g.alive || g.gender !== 'm' || g.spouse || !(g.role === 'caesar' || g.role === 'heir')) return E('Pick an unmarried daughter and an unmarried son or Caesar.');
+        if (p.home === 'bride') { if (!R.canHost(S, b) || !R.canJoin(g)) return E('Pick an unmarried Empress or a daughter first in line, and an unmarried son.'); }
+        else if (!R.canGive(b) || !g || !g.alive || g.gender !== 'm' || g.spouse || !(g.role === 'caesar' || g.role === 'heir')) return E('Pick an unmarried daughter and an unmarried son or Caesar.');
         const pair = [b.house, g.house].sort().join(), want = [hid, p.to].sort().join();
         if (pair !== want) return E('One partner must come from each house.');
         return OK();
@@ -121,6 +122,7 @@
   }
   function propose(S, hid, c) {
     const p = { id: 'p' + (S.nextId++), from: hid, to: c.to, kind: c.kind, bride: c.bride, groom: c.groom, amount: Math.max(0, c.amount | 0), round: S.round };
+    if (c.kind === 'marriage' && c.home === 'bride') p.home = 'bride'; // the groom joins the bride's house
     const v = validProposal(S, hid, p); if (!v.ok) return v;
     if (S.proposals.some(q => q.from === hid && q.to === p.to && q.kind === p.kind)) return E('That offer is already waiting for an answer.');
     S.proposals.push(p);
@@ -131,7 +133,7 @@
   function describe(S, p) {
     const a = 'House ' + H(S, p.from).name, b = 'House ' + H(S, p.to).name;
     switch (p.kind) {
-      case 'marriage': return a + ' proposes a marriage to ' + b + ': ' + S.chars[p.bride].name + ' to wed ' + S.chars[p.groom].name;
+      case 'marriage': return a + ' proposes a marriage to ' + b + ': ' + (p.home === 'bride' ? S.chars[p.groom].name + ' to wed ' + S.chars[p.bride].name + ' and join her house' : S.chars[p.bride].name + ' to wed ' + S.chars[p.groom].name);
       case 'truce': return a + ' offers ' + b + ' a truce';
       case 'loan': return a + ' asks ' + b + ' for ' + p.amount + ' denarii';
       case 'fealtyOffer': return a + ' offers to swear fealty to ' + b + (p.amount ? ' if paid ' + p.amount + ' denarii' : '');
@@ -146,13 +148,14 @@
     S.proposals.splice(i, 1);
     const a = H(S, p.from), b = H(S, p.to);
     if (!accept) {
-      const reason = why === 'onlyHeir' && p.kind === 'marriage' && S.chars[p.bride] ? S.chars[p.bride].name + ' is their only heir' : null; // presentation only
+      const given = p.kind === 'marriage' ? S.chars[p.home === 'bride' ? p.groom : p.bride] : null;
+      const reason = why === 'onlyHeir' && given ? given.name + ' is their only heir' : null; // presentation only
       log(S, who, 'scroll', 'House ' + b.name + ' declines: ' + describe(S, p) + (reason ? ' (' + reason + ')' : '') + '.', { diplo: true });
       fx(S, { type: 'reply', p, accept: false, reason }); return OK();
     }
     const v = validProposal(S, p.from, p); if (!v.ok) { log(S, who, 'scroll', 'The offer can no longer be honoured (' + v.err + ')', { diplo: true }); return v; }
     switch (p.kind) {
-      case 'marriage': R.marry(S, p.bride, p.groom); break;
+      case 'marriage': R.marry(S, p.bride, p.groom, p.home === 'bride'); break;
       case 'truce': S.truces[tkey(p.from, p.to)] = true; log(S, p.from, 'hand', 'Houses ' + a.name + ' and ' + b.name + ' agree a truce: their armies may pass and share ground.', { big: true }); fx(S, { type: 'truce', a: p.from, b: p.to }); break;
       case 'loan': { const amt = Math.min(p.amount, b.denarii); b.denarii -= amt; a.denarii += amt; log(S, p.to, 'coin', 'House ' + b.name + ' lends ' + amt + ' denarii to House ' + a.name + '.'); fx(S, { type: 'gift', from: p.to, to: p.from, amt }); break; }
       case 'fealtyOffer': { if (b.denarii < p.amount) return E('Not enough denarii.'); b.denarii -= p.amount; a.denarii += p.amount; swear(S, p.from, p.to); break; }

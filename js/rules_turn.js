@@ -145,15 +145,16 @@
     let appr = TYPE_INFO[next.type].appr; if (next.gender === 'f') appr -= 12;
     addAppr(S, hid, appr, 'New Caesar');
     log(S, hid, 'crown', next.name + ' (' + TYPE_INFO[next.type].name + (next.gender === 'f' ? ', a woman' : '') + ') becomes Caesar of House ' + h.name + '. Approval ' + (appr >= 0 ? '+' : '') + appr + '.' + (vanished.length ? ' Unmarried siblings leave the court: ' + vanished.join(', ') + '.' : ''), { big: true });
-    card(S, hid, { icon: 'crown', title: 'Hail ' + next.name, text: TYPE_INFO[next.type].name + ' Caesar of House ' + h.name + '. Approval ' + (appr >= 0 ? '+' : '') + appr + (next.spouse ? '' : '. Unmarried: find a bride or marry a commoner.'), kind: 'dynasty' });
+    card(S, hid, { icon: 'crown', title: 'Hail ' + next.name, text: TYPE_INFO[next.type].name + ' Caesar of House ' + h.name + '. Approval ' + (appr >= 0 ? '+' : '') + appr + (next.spouse ? '' : next.gender === 'f' ? '. Unmarried: take a husband from another house or marry a commoner.' : '. Unmarried: find a bride or marry a commoner.'), kind: 'dynasty' });
     fx(S, { type: 'succession', h: hid, name: next.name, fem: next.gender === 'f' });
     if (next.spouse && !next.hadChildren) rollChildren(S, next);
     return next;
   }
   R.succession = succession;
 
-  // marriage: partner === 'commoner' or a char id from another house
-  function marry(S, aId, partner) {
+  // marriage: partner === 'commoner' or a char id from another house. Normally the bride joins the groom's house;
+  // with homeBride the groom joins hers (a woman who is Caesar, or a daughter first in line to the throne)
+  function marry(S, aId, partner, homeBride) {
     const a = S.chars[aId];
     if (partner === 'commoner') {
       const gender = a.gender === 'm' ? 'f' : 'm';
@@ -168,6 +169,7 @@
     }
     const b = S.chars[partner];
     const bride = a.gender === 'f' ? a : b, groom = a.gender === 'f' ? b : a;
+    if (homeBride) return marryIn(S, bride, groom);
     const giver = bride.house;
     bride.house = groom.house; bride.role = 'spouse'; bride.spouse = groom.id; groom.spouse = bride.id;
     addAppr(S, giver, 3, 'Marriage'); addAppr(S, groom.house, 3, 'Marriage');
@@ -177,9 +179,29 @@
     if (groom.role === 'caesar' && !groom.hadChildren) rollChildren(S, groom);
     return bride;
   }
+  function marryIn(S, bride, groom) { // the groom leaves his house for the bride's
+    const giver = groom.house, home = bride.house;
+    groom.house = home; groom.role = 'spouse'; bride.spouse = groom.id; groom.spouse = bride.id;
+    addAppr(S, giver, 3, 'Marriage'); addAppr(S, home, 3, 'Marriage');
+    log(S, home, 'ring', 'Marriage alliance: ' + groom.name + ' of House ' + H(S, giver).name + ' weds ' + (bride.role === 'caesar' ? 'the Empress ' : '') + bride.name + ' and joins House ' + H(S, home).name + '. Both houses +3 approval; they may not attack each other while the couple lives.', { big: true });
+    card(S, null, { icon: 'ring', title: 'A marriage alliance', text: groom.name + ' weds ' + bride.name + ' and joins her house. Houses ' + H(S, giver).name + ' and ' + H(S, home).name + ' are bound.', kind: 'diplo', hs: [giver, home] });
+    fx(S, { type: 'marriage', h: home, giver, bride: bride.name, groom: groom.name, joins: true });
+    if (bride.role === 'caesar' && !bride.hadChildren) rollChildren(S, bride);
+    return groom;
+  }
   R.marry = marry;
   R.canMarry = c => c && c.alive && !c.spouse && (c.role === 'caesar' || c.role === 'heir');
   R.canGive = c => c && c.alive && !c.spouse && c.role === 'heir' && c.gender === 'f';
+  // the heirs in the order they would succeed today: the Caesar's own children first, sons before daughters, eldest first
+  R.succLine = (S, hid) => {
+    const h = H(S, hid), c = h && S.chars[h.caesar];
+    const heirs = charsOf(S, hid, x => x.role === 'heir');
+    const sortFn = (a, b) => (a.gender === b.gender ? 0 : a.gender === 'm' ? -1 : 1) || (a.birth - b.birth) || (a.order - b.order);
+    return heirs.filter(x => c && x.parent === c.id).sort(sortFn).concat(heirs.filter(x => !c || x.parent !== c.id).sort(sortFn));
+  };
+  // a woman who may take a husband into her own house: an unmarried Empress, or the daughter first in line
+  R.canHost = (S, c) => !!c && c.alive && !c.spouse && c.gender === 'f' && (c.role === 'caesar' || (c.role === 'heir' && R.succLine(S, c.house)[0] === c));
+  R.canJoin = c => !!c && c.alive && !c.spouse && c.gender === 'm' && c.role === 'heir'; // a son who may leave for his bride's house
 
   // ------------------------------------------------------------------ elimination & victory
   function eliminate(S, hid, why) {

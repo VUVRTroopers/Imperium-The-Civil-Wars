@@ -183,6 +183,7 @@
     BD.onPick = onPick; BD.onHover = onHover; BD.onBadge = onBadge;
     if (root.IMP_SCENES) root.IMP_SCENES.init({ viewer, sfx: SFX.play, toast, hname, hcol, openBattleReport: id => openBattleReport(id), openDiplomacy: () => openDiplomacy(), unitIcon: t => IC.UNIT_ICON[t] || 'helmet', isLocal: hid => GM.localHuman(hid), status: t => { const rb = $('ribbon'); if (!rb) return; if (t) rb.innerHTML = '<div class="wait">' + icon('hourglass') + '<span class="spin"></span>' + esc(t) + '</div>'; else ribbon(); } });
     BD.setQuality(GM.settings.quality || 'auto');
+    softwareNotice();
     $('modalX').onclick = closeModal;
     $('modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal' && modal && !modal.sticky) closeModal(); });
     $('bDyn').onclick = () => openDynasty();
@@ -701,12 +702,7 @@
   U.openRecruit = openRecruit;
 
   // ------------------------------------------------------------------ dynasty
-  function succOrder(hid) {
-    const s = S(), h = s.houses[hid], c = s.chars[h.caesar];
-    const heirs = R.charsOf(s, hid, x => x.role === 'heir');
-    const sortFn = (a, b) => (a.gender === b.gender ? 0 : a.gender === 'm' ? -1 : 1) || (a.birth - b.birth) || (a.order - b.order);
-    return heirs.filter(x => c && x.parent === c.id).sort(sortFn).concat(heirs.filter(x => !c || x.parent !== c.id).sort(sortFn));
-  }
+  function succOrder(hid) { return R.succLine(S(), hid); }
   function personCard(c, actions) {
     const ti = R.TYPE_INFO[c.type];
     const role = c.role === 'caesar' ? 'Caesar' : c.role === 'spouse' ? (c.gender === 'f' ? 'Wife' : 'Husband') + (c.origin && c.origin !== c.house && S().houses[c.origin] ? ' · of House ' + S().houses[c.origin].name : c.origin === 'commoner' ? ' · commoner' : '') : c.role === 'watch' ? 'Imperial Watch' : (c.gender === 'f' ? 'Daughter' : 'Son');
@@ -726,8 +722,8 @@
           '<dl class="kv"><dt>Income</dt><dd>' + sign(ti.pct) + '%</dd><dt>Free upkeep</dt><dd>+' + ti.maint + '</dd><dt>Death risk next turn</dt><dd style="color:' + (risk >= 35 ? '#a5262c' : 'inherit') + '">' + risk + '%</dd></dl></div>';
         if (c.spouse && s.chars[c.spouse]) html += '<h4 style="margin:14px 0 6px" class="sec">Spouse</h4>' + personCard(s.chars[c.spouse]);
         else {
-          html += '<div class="card" style="margin-top:12px;border-color:#e3aaa3"><h3>' + icon('ring') + 'Caesar is unmarried</h3><div class="ctx">No children can be born until Caesar marries. A marriage alliance binds two houses in peace (+3 approval each); marrying a commoner costs −20 approval.</div>' +
-            (mine ? '<div class="acts"><button class="btn pri" data-a="seek">' + icon('scroll') + 'Seek a bride from a house</button><button class="btn" data-a="commoner" data-c="' + c.id + '">' + icon('ring') + 'Marry a commoner <small>−20</small></button></div>' : '') + '</div>';
+          html += '<div class="card" style="margin-top:12px;border-color:#e3aaa3"><h3>' + icon('ring') + (c.gender === 'f' ? 'The Empress is unmarried' : 'Caesar is unmarried') + '</h3><div class="ctx">' + (c.gender === 'f' ? 'No children can be born until she marries. An unmarried son of another house can join her house in a marriage alliance, which binds the two houses in peace (+3 approval each); marrying a commoner costs −20 approval.' : 'No children can be born until Caesar marries. A marriage alliance binds two houses in peace (+3 approval each); marrying a commoner costs −20 approval.') + '</div>' +
+            (mine ? '<div class="acts"><button class="btn pri" data-a="seek">' + icon('scroll') + (c.gender === 'f' ? 'Seek a husband from a house' : 'Seek a bride from a house') + '</button><button class="btn" data-a="commoner" data-c="' + c.id + '">' + icon('ring') + 'Marry a commoner <small>−20</small></button></div>' : '') + '</div>';
         }
       }
       const order = succOrder(hid);
@@ -857,7 +853,7 @@
       if (sendBtn) sendBtn.onclick = async () => {
         const F = B.querySelector('.form'); const val = n => { const e = F.querySelector('[name="' + n + '"]'); return e ? e.value : undefined; };
         const to = form.to, k = form.kind; let cmd;
-        if (k === 'marriage') { const pair = (val('pair') || '').split('>'); cmd = { type: 'propose', house: hid, to, kind: 'marriage', bride: pair[0], groom: pair[1] }; }
+        if (k === 'marriage') { const pair = (val('pair') || '').split('>'); cmd = { type: 'propose', house: hid, to, kind: 'marriage', bride: pair[0], groom: pair[1] }; if (pair[2] === 'b') cmd.home = 'bride'; }
         else if (k === 'loan' || k === 'fealtyOffer' || k === 'fealtyDemand') cmd = { type: 'propose', house: hid, to, kind: k, amount: +val('amount') || 0 };
         else if (k === 'gift') cmd = { type: 'gift', house: hid, to, amount: +val('amount') || 0 };
         else if (k === 'tribute') cmd = { type: 'vassalTax', house: hid, gov: to, level: val('level'), amount: +val('amount') || 0 };
@@ -875,16 +871,23 @@
       if (k === 'marriage') {
         const myD = R.charsOf(s, hid, x => R.canGive(x)), myS = R.charsOf(s, hid, x => x.gender === 'm' && R.canMarry(x));
         const thD = R.charsOf(s, to, x => R.canGive(x)), thS = R.charsOf(s, to, x => x.gender === 'm' && R.canMarry(x));
-        const pairs = [];
-        for (const d of thD) for (const g of myS) pairs.push([d, g]);
-        for (const d of myD) for (const g of thS) pairs.push([d, g]);
-        // a bride who is her house's last heir: a CPU house will not part with her
+        const pairs = []; // [bride, groom, joins]: joins = the groom moves to the bride's house
+        for (const d of thD) for (const g of myS) pairs.push([d, g, false]);
+        for (const d of myD) for (const g of thS) pairs.push([d, g, false]);
+        // an Empress or a daughter first in line may take a son into her own house instead
+        const myW = R.charsOf(s, hid, x => R.canHost(s, x)), thW = R.charsOf(s, to, x => R.canHost(s, x));
+        for (const w of myW) for (const g of R.charsOf(s, to, R.canJoin)) pairs.push([w, g, true]);
+        for (const w of thW) for (const g of R.charsOf(s, hid, R.canJoin)) pairs.push([w, g, true]);
+        // the partner who would leave home: a CPU house will not part with its last heir
         const lastHeir = d => !R.charsOf(s, d.house, x => x.role === 'heir' && x !== d).length;
-        const sure = p => p[0].house === hid || !lastHeir(p[0]);
-        pairs.sort((a, b) => sure(b) - sure(a) || (b[1].id === form.mine || b[0].id === form.mine) - (a[1].id === form.mine || a[0].id === form.mine) || (b[1].role === 'caesar') - (a[1].role === 'caesar'));
-        const anyBride = R.HOUSES.some(x => R.charsOf(s, x.id, c => R.canGive(c)).length);
-        if (!pairs.length) f += '<span class="ctx">' + (anyBride ? 'No possible match: one house must offer an unmarried daughter, the other an unmarried son or Caesar.' : 'No house has an unmarried daughter yet. Children are born once a Caesar marries, so until then the only match is a commoner (Dynasty panel, −20 approval).') + '</span>';
-        else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + '">' + esc(p[0].name) + ' (' + typeName(p[0].type) + (sure(p) ? '' : ' · only heir') + ') weds ' + esc(p[1].name) + (p[1].role === 'caesar' ? ' (Caesar)' : '') + ' (' + typeName(p[1].type) + ')' + '</option>').join('') + '</select>' +
+        const mover = p => p[2] ? p[1] : p[0];
+        const sure = p => mover(p).house === hid || !lastHeir(mover(p));
+        const isMine = p => p[1].id === form.mine || p[0].id === form.mine;
+        pairs.sort((a, b) => sure(b) - sure(a) || isMine(b) - isMine(a) || (b[0].role === 'caesar' || b[1].role === 'caesar') - (a[0].role === 'caesar' || a[1].role === 'caesar'));
+        const anyBride = R.HOUSES.some(x => R.charsOf(s, x.id, c => R.canGive(c) || R.canHost(s, c)).length);
+        const who = (c, tag) => esc(c.name) + ' (' + (c.role === 'caesar' ? (c.gender === 'f' ? 'Empress · ' : 'Caesar · ') : '') + typeName(c.type) + (tag ? ' · only heir' : '') + ')';
+        if (!pairs.length) f += '<span class="ctx">' + (anyBride ? 'No possible match: a daughter weds an unmarried son or Caesar, or an Empress or a daughter first in line takes an unmarried son into her house.' : 'No house has an unmarried daughter yet. Children are born once a Caesar marries, so until then the only match is a commoner (Dynasty panel, −20 approval).') + '</span>';
+        else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + (p[2] ? '>b' : '') + '">' + (p[2] ? who(p[1], !sure(p)) + ' joins ' + who(p[0], false) + '\'s house' : who(p[0], !sure(p)) + ' weds ' + who(p[1], false)) + '</option>').join('') + '</select>' +
           (pairs.some(p => !sure(p)) && s.houses[to].ctrl !== 'human' ? '<div class="ctx">A CPU house will not give away its only heir.</div>' : '');
         if (pairs.length) f += '<button class="btn pri" data-send>' + icon('ring') + 'Propose</button>';
       } else if (k === 'tribute') {
@@ -1126,6 +1129,20 @@
     openModal(w ? 'Victory' : 'The end', 'laurel', html, b => { b.querySelector('#vNew').onclick = () => { closeModal(); GM.toSetup(); }; b.querySelector('#vStay').onclick = closeModal; }, { kind: 'victory', wide: true });
   };
 
+  // ------------------------------------------------------------------ graphics: software-renderer notice and live diagnostics
+  const ACCEL_FIX = 'Turn on hardware acceleration and restart the browser. Chrome: Settings → System → "Use graphics acceleration when available". Firefox: Settings → General → Performance → untick "Use recommended performance settings", then tick "Use hardware acceleration when available". Updating the graphics driver can also help.';
+  function softwareNotice() {
+    const p = BD.perf ? BD.perf() : null; if (!p || !p.software) return;
+    try { if (sessionStorage.getItem('impSoftNote')) return; sessionStorage.setItem('impSoftNote', '1'); } catch (e) { /* private mode */ }
+    setTimeout(() => toast({ icon: 'info', color: '#a5262c', title: 'Your browser is drawing without the graphics card', text: 'The board will be slow and the computer will work hard. ' + ACCEL_FIX + ' (Menu → Settings shows this again. Click to dismiss.)', ms: 16000, onClick: () => {} }), 1200);
+  }
+  function gfxLine() {
+    const p = BD.perf ? BD.perf() : null; if (!p) return '';
+    const pct = Math.round(p.ratio / Math.min(p.dpr, 2) * 100);
+    return (p.software ? '<b style="color:#a5262c">Software rendering: no graphics card in use.</b> ' + esc(ACCEL_FIX) + '<br>' : '') +
+      esc(p.gpu || 'Unknown graphics') + ' · ' + p.width + '×' + p.height + (pct < 100 ? ' (' + pct + '% resolution)' : '') + ' · ' + (p.quality === 'high' ? 'glow on' : 'glow off') + ' · ' + p.fps + ' fps' + (p.cap < 60 && !p.software && p.fps >= p.cap - 3 ? ' (resting: nothing is moving)' : '');
+  }
+
   // ------------------------------------------------------------------ menu, save/load, settings
   function openMenu() {
     const st = GM.settings;
@@ -1133,7 +1150,8 @@
       const speeds = [[0, 'Instant'], [2, 'Fast'], [1, 'Normal'], [0.6, 'Slow']];
       let html = '<div class="grid2"><div class="card"><h3>' + icon('gear') + 'Settings</h3><div class="ctx">CPU animation speed</div><div class="seg">' + speeds.map(([v, n]) => '<button data-sp="' + v + '" class="' + (st.speed === v ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' +
         '<label class="row"><input type="checkbox" id="sFollow"' + (st.follow ? ' checked' : '') + '> Camera follows the action</label><label class="row"><input type="checkbox" id="sSound"' + (st.sound ? ' checked' : '') + '> Sound</label><label class="row"><input type="checkbox" id="sNews"' + (st.allNews ? ' checked' : '') + '> Show every house\'s family news</label>' +
-        '<div class="ctx">Graphics</div><div class="seg">' + [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']].map(([v, n]) => '<button data-gq="' + v + '" class="' + ((st.quality || 'auto') === v ? 'on' : '') + '" title="' + (v === 'auto' ? 'Glow and colour grading, dropped on slow devices' : v === 'high' ? 'Always glow and colour grading' : 'Plain rendering for slow devices') + '">' + n + '</button>').join('') + '</div>' +
+        '<div class="ctx">Graphics</div><div class="seg">' + [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']].map(([v, n]) => '<button data-gq="' + v + '" class="' + ((st.quality || 'auto') === v ? 'on' : '') + '" title="' + (v === 'auto' ? 'Glow and colour grading at a capped resolution; gives up resolution, then glow, if frames come late' : v === 'high' ? 'Every pixel at full resolution, always glow and colour grading' : 'Fewer pixels and no glow, for slow devices') + '">' + n + '</button>').join('') + '</div>' +
+        '<div class="ctx" id="gfxInfo" style="font-size:13px">' + gfxLine() + '</div>' +
         '<div class="row"><button class="btn" id="mHome">' + icon('home') + 'Reset camera</button></div></div>';
       html += '<div class="card"><h3>' + icon('save') + 'Save &amp; load</h3>' + (GM.mode === 'client' ? '<div class="ctx">The host keeps the save in online games.</div>' : '<div class="ctx">The game saves itself in this browser after every turn.</div><div class="row"><button class="btn" id="mSave">' + icon('save') + 'Save now</button><button class="btn" id="mExport">' + icon('copy') + 'Export</button><button class="btn" id="mImport">' + icon('arrow') + 'Import</button></div><div id="mIO"></div>') + '</div>';
       html += '<div class="card"><h3>' + icon('book') + 'Rules</h3><div class="ctx">The full rules, tables and the interpretations agreed for this edition.</div><button class="btn" id="mRules">' + icon('book') + 'Open the rules</button></div>';
@@ -1143,6 +1161,8 @@
       const B = $('modalBody');
       B.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { st.speed = +b.dataset.sp; GM.saveSettings(); render(); });
       B.querySelectorAll('[data-gq]').forEach(b => b.onclick = () => { st.quality = b.dataset.gq; BD.setQuality(st.quality); GM.saveSettings(); render(); });
+      const gi = B.querySelector('#gfxInfo');
+      if (gi) { const tm = setInterval(() => { if (!document.body.contains(gi)) { clearInterval(tm); return; } gi.innerHTML = gfxLine(); }, 1000); }
       B.querySelector('#sFollow').onchange = e => { st.follow = e.target.checked; GM.saveSettings(); };
       B.querySelector('#sSound').onchange = e => { st.sound = e.target.checked; GM.saveSettings(); };
       B.querySelector('#sNews').onchange = e => { st.allNews = e.target.checked; GM.saveSettings(); };
@@ -1185,12 +1205,12 @@
       '<h3>Dynasty</h3><p>Children are rolled when Caesar marries: d100 below 30 gives 1 child, 30–60 gives 2, more gives 3; odd rolls are sons. Character types: 90–100 Legendary, 80–89 Revered, 70–79 Competent, 40–69 Lazy, 20–39 Stupid, 1–19 Insane. Some parent pairings rule out certain children; those results are rerolled. Sons inherit before daughters, the eldest first. Unmarried brothers and sisters leave court when a new Caesar is crowned.</p>' +
       T(R.TYPES.slice().reverse().map(t => [typeName(t), sign(R.TYPE_INFO[t].pct) + '% income', '+' + R.TYPE_INFO[t].maint + ' free upkeep', sign(R.TYPE_INFO[t].appr) + ' approval on accession'])) +
       '<h3>Faith</h3><ul>' + Object.keys(R.RELIGIONS).map(k => '<li><b>' + R.RELIGIONS[k].name + ':</b> ' + esc(R.RELIGIONS[k].text) + '</li>').join('') + '<li>Converting costs ' + R.convertCost + ' denarii.</li></ul>' +
-      '<h3>Diplomacy</h3><ul><li><b>Truce:</b> armies may pass through and share territory. Attacking breaks it.</li><li><b>Marriage alliance:</b> the houses may not attack each other while the couple lives.</li><li><b>Fealty:</b> a governor gains +10% income and its emperor\'s house bonus; the emperor pays its over-cap upkeep for up to 5 units and sets its tribute (High 3, Normal 2, Low 1 per paying city, or pays it a stimulus). Neither may attack the other. You may swear only once per turn and leave only by swearing to someone else. Your own governors follow you to your new emperor.</li><li><b>Foreign fealty:</b> each turn hand over units equal to your cities. They stop raiding you and your units join their next invasion.</li><li>Loans, gifts and offers to sell or buy fealty are made by envoy.</li></ul>' +
+      '<h3>Diplomacy</h3><ul><li><b>Truce:</b> armies may pass through and share territory. Attacking breaks it.</li><li><b>Marriage alliance:</b> the houses may not attack each other while the couple lives. A daughter weds an unmarried son or Caesar of another house and joins his; an Empress, or the daughter first in line, may instead take an unmarried son into her own house.</li><li><b>Fealty:</b> a governor gains +10% income and its emperor\'s house bonus; the emperor pays its over-cap upkeep for up to 5 units and sets its tribute (High 3, Normal 2, Low 1 per paying city, or pays it a stimulus). Neither may attack the other. You may swear only once per turn and leave only by swearing to someone else. Your own governors follow you to your new emperor.</li><li><b>Foreign fealty:</b> each turn hand over units equal to your cities. They stop raiding you and your units join their next invasion.</li><li>Loans, gifts and offers to sell or buy fealty are made by envoy.</li></ul>' +
       '<h3>Sicarii</h3>' + T([1, 2, 3, 4, 5].map(l => ['Level ' + l, (R.SIC_LV[l].ok - 1) + '%', (R.SIC_LV[l].safe - 1) + '%', R.SIC_LV[l].mv, R.SIC_LV[l].cost]), ['', 'Success', 'Escape', 'Move', 'Cost']) +
       '<p>Missions: assassinate a family member, kill a unit, sabotage a city (−1 output), steal a ship from an adjacent sea, kill or turn an enemy Sicarius, or launch a turncoat attack before a battle. A clean success raises his level. A caught Sicarius defects to his victim (or is executed for attacking his own family).</p>' +
       '<h3>The Imperial Watch</h3><p>Any house may station land troops at Noricum. Unmarried heirs may join, bringing Cataphracts; the best of them commands. A Competent or better commander gives +10 defence, Lazy 0, Stupid −10, Insane −20. Legendary commanders raise 2 Limitanei each round, Revered 1.</p>' +
       '<h3>House bonuses</h3>' + T(R.HOUSES.map(h => ['<b>' + h.name + '</b> (' + esc(R.reg(h.cap).name) + ')', '<i>' + h.bonus + '</i>', esc(h.bonusText)])) +
-      '<h3>Interpretations agreed for this edition</h3><ul><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and unmarried.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li></ul></div>';
+      '<h3>Interpretations agreed for this edition</h3><ul><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and unmarried.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
     openModal('Rules of Imperium', 'book', html, null, { kind: 'rules', wide: true });
   }
   U.openRules = openRules;

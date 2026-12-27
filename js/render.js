@@ -90,8 +90,10 @@
   // ------------------------------------------------------------------ init
   Bd.init = function (cv, mp, overlayEl) {
     canvas = cv; map = mp; W = mp.W; H = mp.H; ov = overlayEl;
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
+    const probe = probeGL();
+    // with WebGL2 the scene is drawn into a multisampled target, so the canvas itself needs no anti-aliasing of its own
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !probe.webgl2, powerPreference: 'high-performance' });
+    readGPU(probe);
     renderer.setClearColor(0x071b26, 1);
     scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0x071b26, 1800, 3600);
@@ -108,7 +110,7 @@
     buildLabels();
     initControls();
     buildPost();
-    resize();
+    Bd.setQuality(qualityMode); // sizes the canvas too
     root.addEventListener('resize', resize);
     watchVisibility();
     Bd.home(true);
@@ -117,9 +119,71 @@
   };
   function resize() {
     const w = root.innerWidth, h = root.innerHeight;
+    renderer.setPixelRatio(pixelRatio(w, h));
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); needOverlay = true;
-    sizePost();
+    sizePost(); pace.settle = 40;
   }
+
+  // ------------------------------------------------------------------ performance: GPU check, pixel budget, frame pacing
+  // Which GPU draws the board, and whether it is a software renderer (no graphics card): those chug and spin the CPU fan.
+  const gpu = { name: '', software: false, webgl2: false };
+  const SOFT_RE = /swiftshader|llvmpipe|softpipe|lavapipe|software|basic render|\bwarp\b|mesa offscreen/i;
+  function probeGL() {
+    const out = { webgl2: false, caveat: false };
+    const tryCtx = (kind, opts) => { try { const c = document.createElement('canvas').getContext(kind, opts); if (c) { const l = c.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); } return !!c; } catch (e) { return false; } };
+    out.webgl2 = tryCtx('webgl2');
+    // a browser that will only give WebGL with a "major performance caveat" is drawing in software
+    out.caveat = !tryCtx(out.webgl2 ? 'webgl2' : 'webgl', { failIfMajorPerformanceCaveat: true });
+    return out;
+  }
+  function readGPU(probe) {
+    const gl = renderer.getContext();
+    let name = '';
+    try { const ext = gl.getExtension('WEBGL_debug_renderer_info'); name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch (e) { name = ''; }
+    gpu.name = name.replace(/^ANGLE \((.*)\)$/, '$1').replace(/ Direct3D.*$| \(0x[0-9a-f]+\)/gi, '').slice(0, 90);
+    gpu.software = SOFT_RE.test(name) || (probe.caveat && !/apple|adreno|mali|powervr|nvidia|geforce|radeon|amd|intel/i.test(name));
+    gpu.webgl2 = renderer.capabilities.isWebGL2;
+  }
+  // Pixels drawn per frame. Auto keeps the drawing buffer within a budget (a 4K screen at 150% is 8 million pixels, which
+  // makes even a fast card work hard) and scales down further if frames come late; High draws every pixel; Low draws fewer.
+  const PX_BUDGET = { auto: 4.6e6, low: 2.4e6, soft: 0.6e6 };
+  const SCALES = [1, 0.86, 0.74, 0.64, 0.55];
+  const pace = { scale: 0, maxScale: 0, settle: 90, n: 0, miss: 0, slow: 0, fast: 0, blocked: false, refresh: 1000 / 60, rafPrev: 0, last: 0, lastBusy: 0, lastInput: -1e9, fps: 0, fpsN: 0, fpsT: 0, cap: 60, ratio: 1 };
+  function pixelRatio(w, h) {
+    const dpr = Math.min(root.devicePixelRatio || 1, 2), css = Math.max(1, w * h);
+    let r = dpr;
+    if (qualityMode !== 'high') {
+      const budget = gpu.software && qualityMode === 'auto' ? PX_BUDGET.soft : qualityMode === 'low' ? PX_BUDGET.low : PX_BUDGET.auto;
+      r = Math.min(dpr, Math.sqrt(budget / css));
+      if (qualityMode === 'auto') r *= SCALES[pace.scale];
+    }
+    pace.ratio = Math.max(0.35, r);
+    return pace.ratio;
+  }
+  function setScale(i) { pace.scale = Math.max(0, Math.min(SCALES.length - 1, i)); resize(); }
+  // Auto: watch how often a frame arrives late, and trade resolution (then glow) for smoothness. Steps back up only while
+  // frames are reliably on time, and never again to a level that was too slow.
+  function governor(interval) {
+    if (qualityMode !== 'auto' || document.hidden) return;
+    if (pace.settle > 0) { pace.settle--; return; }
+    const target = 1000 / pace.cap, slots = Math.max(1, Math.ceil((target - pace.refresh * 0.5) / pace.refresh - 1e-6));
+    pace.n++; if (interval > pace.refresh * slots * 1.45) pace.miss++;
+    if (pace.n < 90) return;
+    const late = pace.miss / pace.n; pace.n = pace.miss = 0;
+    if (late > 0.3) { pace.fast = 0; if (++pace.slow >= 2) { pace.slow = 0; slower(); } }
+    else { pace.slow = 0; if (late < 0.03 && ++pace.fast >= 4) { pace.fast = 0; faster(); } else if (late >= 0.03) pace.fast = 0; }
+  }
+  function slower() {
+    pace.blocked = pace.blocked || pace.scale < pace.maxScale; // it was fine one step down: stay there
+    if (pace.scale < 2) setScale(pace.scale + 1);
+    else if (quality === 'high' && post) { quality = 'low'; if (Bd.onQuality) Bd.onQuality('low'); pace.settle = 40; }
+    else if (pace.scale < SCALES.length - 1) setScale(pace.scale + 1);
+    pace.maxScale = Math.max(pace.maxScale, pace.scale);
+  }
+  function faster() { if (!pace.blocked && pace.scale > 0) setScale(pace.scale - 1); } // resolution comes back; glow, once dropped, stays off
+  const markInput = () => { pace.lastInput = performance.now(); };
+  Bd._pace = { pace, gpu, governor }; // for tests and diagnostics
+  Bd.perf = () => ({ gpu: gpu.name, software: gpu.software, webgl2: gpu.webgl2, width: renderer.domElement.width, height: renderer.domElement.height, ratio: +pace.ratio.toFixed(2), dpr: root.devicePixelRatio || 1, scale: SCALES[pace.scale], fps: pace.fps, cap: pace.cap, quality, mode: qualityMode });
 
   // ------------------------------------------------------------------ post-processing: bloom, vignette, grading, screen flashes
   let post = null, quality = 'high', qualityMode = 'auto';
@@ -129,16 +193,18 @@
   function buildPost() {
     if (!renderer.capabilities.isWebGL2) { quality = 'low'; return; } // multisampled render targets need WebGL2
     const rt = o => new THREE.WebGLRenderTarget(4, 4, o || { depthBuffer: false });
-    post = { rt: rt({ samples: 4 }), h: rt(), q1: rt(), q2: rt(), e1: rt(), e2: rt() };
+    post = { rt: rt({ samples: gpu.software ? 0 : 4 }), h: rt(), q1: rt(), q2: rt(), e1: rt(), e2: rt() };
     post.bright = fsMat('precision highp float; uniform sampler2D tDiffuse; uniform float uThr; varying vec2 vUv; void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(uThr, uThr + 0.3, l), 1.0); }',
       { tDiffuse: { value: null }, uThr: { value: 0.8 } });
     post.blur = fsMat('precision highp float; uniform sampler2D tDiffuse; uniform vec2 uDir; varying vec2 vUv; void main(){ vec3 s = texture2D(tDiffuse, vUv).rgb * 0.227027; s += (texture2D(tDiffuse, vUv + uDir * 1.3846).rgb + texture2D(tDiffuse, vUv - uDir * 1.3846).rgb) * 0.316216; s += (texture2D(tDiffuse, vUv + uDir * 3.2308).rgb + texture2D(tDiffuse, vUv - uDir * 3.2308).rgb) * 0.070270; gl_FragColor = vec4(s, 1.0); }',
       { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2() } });
-    post.comp = fsMat(`precision highp float;
+    const COMP = `precision highp float;
       uniform sampler2D tScene, tB1, tB2; uniform float uBloom, uVig, uFlash, uSat, uTintK; uniform vec3 uTint, uFlashCol; varying vec2 vUv;
       void main(){
         vec3 c = texture2D(tScene, vUv).rgb;
+        #ifndef LITE
         c += (texture2D(tB1, vUv).rgb * 0.75 + texture2D(tB2, vUv).rgb * 0.85) * uBloom;
+        #endif
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, uSat);
         c = (c - 0.5) * 1.05 + 0.5;
@@ -148,7 +214,10 @@
         c *= mix(1.0 - uVig, 1.0, smoothstep(0.82, 0.28, length(d)));
         c += uFlashCol * uFlash;
         gl_FragColor = vec4(c, 1.0);
-      }`, { tScene: { value: null }, tB1: { value: null }, tB2: { value: null }, uBloom: { value: 0.8 }, uVig: { value: 0.34 }, uFlash: { value: 0 }, uFlashCol: { value: grade.flashCol }, uSat: { value: grade.sat }, uTint: { value: grade.tint }, uTintK: { value: 0 } });
+      }`;
+    const compU = () => ({ tScene: { value: null }, tB1: { value: null }, tB2: { value: null }, uBloom: { value: 0.8 }, uVig: { value: 0.34 }, uFlash: { value: 0 }, uFlashCol: { value: grade.flashCol }, uSat: { value: grade.sat }, uTint: { value: grade.tint }, uTintK: { value: 0 } });
+    post.comp = fsMat(COMP, compU());
+    post.lite = fsMat(COMP, compU()); post.lite.defines = { LITE: 1 }; // low quality: grading and flashes without the glow passes
     post.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post.comp); post.quad.frustumCulled = false;
     post.scene = new THREE.Scene(); post.scene.add(post.quad);
     post.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -166,8 +235,13 @@
     u.tDiffuse.value = tmp.texture; u.uDir.value.set(0, 1 / tmp.height); pass(post.blur, dst);
   }
   function renderFrame() {
-    if (!post || quality !== 'high') { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+    if (!post) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
     renderer.setRenderTarget(post.rt); renderer.render(scene, camera);
+    if (quality !== 'high') {
+      const u = post.lite.uniforms;
+      u.tScene.value = post.rt.texture; u.uFlash.value = grade.flash; u.uTintK.value = grade.tintK; u.uSat.value = grade.sat;
+      pass(post.lite, null); return;
+    }
     post.bright.uniforms.tDiffuse.value = post.rt.texture; pass(post.bright, post.h);
     blurInto(post.h, post.q1, post.q2); blurInto(post.q2, post.e1, post.e2);
     const u = post.comp.uniforms;
@@ -175,20 +249,15 @@
     u.uFlash.value = grade.flash; u.uTintK.value = grade.tintK; u.uSat.value = grade.sat;
     pass(post.comp, null);
   }
-  // quality: 'auto' starts high and drops to low once if frames stay slow; 'high' and 'low' are fixed
+  // quality: 'auto' starts with glow at a capped resolution and gives up resolution, then glow, if frames come late;
+  // 'high' (every pixel, always glow) and 'low' (fewer pixels, no glow) are fixed. A software renderer starts low in auto.
   Bd.setQuality = function (mode) {
     qualityMode = mode || 'auto';
-    quality = qualityMode === 'low' || !post ? 'low' : 'high';
-    slowWin = 0; frameTimes.length = 0;
+    quality = qualityMode === 'low' || !post || (qualityMode === 'auto' && gpu.software) ? 'low' : 'high';
+    pace.scale = pace.maxScale = 0; pace.blocked = false; pace.slow = pace.fast = pace.n = pace.miss = 0;
+    if (renderer) resize();
   };
   Bd.quality = () => quality;
-  let frameTimes = [], slowWin = 0;
-  function monitor(realDt) {
-    if (qualityMode !== 'auto' || quality !== 'high' || document.hidden) return;
-    frameTimes.push(realDt); if (frameTimes.length < 120) return;
-    const med = frameTimes.slice().sort((a, b) => a - b)[60]; frameTimes.length = 0;
-    if (med > 0.045) { if (++slowWin >= 2) { quality = 'low'; if (Bd.onQuality) Bd.onQuality('low'); } } else slowWin = 0;
-  }
   // screen-wide flashes and tints (no-ops on low quality)
   Bd.screenFlash = function (k, dur, color) { if (color) grade.flashCol.set(color); else grade.flashCol.setRGB(1, 0.95, 0.85); return tween(dur || 0.5, x => { grade.flash = k * (1 - x) * (1 - x); }).then(() => { grade.flash = 0; }); };
   Bd.screenTint = function (color, k, dur) { grade.tint.set(color); return tween(dur || 1.2, x => { grade.tintK = k * Math.sin(Math.PI * x); }).then(() => { grade.tintK = 0; }); };
@@ -208,22 +277,38 @@
   Bd.groundY = groundY;
   Bd.gyW = (x, z) => groundY(x + W / 2, z + H / 2); // ground height at a world position
 
-  const VERT = `
-    uniform vec2 uSize; varying vec2 vMap; varying vec3 vWorld;
-    void main(){ vMap = vec2((position.x + uSize.x*0.5)/uSize.x, (position.z + uSize.y*0.5)/uSize.y);
-      vec4 wp = modelMatrix * vec4(position,1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`;
   const NOISE = `
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
     float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
       return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }
     float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p=p*2.03+vec2(17.1,9.2); a*=0.5; } return v; }`;
+  // clouds drift slowly over whole provinces, so they are worked out per vertex (every 3 map pixels) and blended
+  const VERT = `
+    uniform vec2 uSize; uniform float uTime; varying vec2 vMap; varying vec3 vWorld; varying float vCloud;
+    ${NOISE}
+    void main(){ vMap = vec2((position.x + uSize.x*0.5)/uSize.x, (position.z + uSize.y*0.5)/uSize.y);
+      vCloud = fbm(vMap*uSize*0.0055 + vec2(uTime*0.006, uTime*0.0025));
+      vec4 wp = modelMatrix * vec4(position,1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`;
+  // the terrain's fixed noise (colour variation, fine texture, burn patches) never changes: drawn once into a texture at
+  // twice the map's resolution, with the very same functions, instead of on every pixel of every frame
+  const NOISE_K = 2;
+  function bakeNoise() {
+    const t = new THREE.WebGLRenderTarget(W * NOISE_K, H * NOISE_K, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    const mat = new THREE.ShaderMaterial({ vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }', depthTest: false, depthWrite: false, uniforms: { uK: { value: NOISE_K } },
+      fragmentShader: 'precision highp float; uniform float uK; ' + NOISE + ' void main(){ vec2 px = gl_FragCoord.xy / uK; gl_FragColor = vec4(fbm(px*0.035), fbm(px*0.19), fbm(px*0.09 + vec2(3.1, 7.7)), 1.0); }' });
+    const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); q.frustumCulled = false;
+    const sc = new THREE.Scene(); sc.add(q);
+    renderer.setRenderTarget(t); renderer.render(sc, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.setRenderTarget(null);
+    mat.dispose(); q.geometry.dispose();
+    return t.texture;
+  }
   // info rows: 0 owner, 1 highlight, 2 flash/dim/hover/select, 3 liege, 4 revolt/threat/gold/scorch,
   // 5 previous owner, 6 previous liege, 7 sweep origin (16-bit x, y), 8 sweep progress/reach/active
   const FRAG = `
     precision highp float;
-    uniform sampler2D tId; uniform sampler2D tField; uniform sampler2D tInfo;
+    uniform sampler2D tId; uniform sampler2D tField; uniform sampler2D tInfo; uniform sampler2D tNoise;
     uniform vec2 uSize; uniform float uTime; uniform vec3 uLight; uniform float uRows;
-    varying vec2 vMap; varying vec3 vWorld;
+    varying vec2 vMap; varying vec3 vWorld; varying float vCloud;
     ${NOISE}
     vec4 info(float id, float row){ return texture2D(tInfo, vec2((id+0.5)/256.0, (row+0.5)/uRows)); }
     float by(float v){ return floor(v*255.0+0.5); }
@@ -242,7 +327,8 @@
       vec4 own = info(id,0.0); vec4 hl = info(id,1.0); vec4 fl = info(id,2.0); vec4 lg = info(id,3.0); vec4 ex = info(id,4.0);
       float wild = (id > 254.5 || id < 0.5) ? 1.0 : 0.0;
       float pulse = 0.5 + 0.5*sin(uTime*4.0);
-      float nn = fbm(px*0.035);
+      vec3 nz = texture2D(tNoise, vMap).rgb;
+      float nn = nz.r;
       // ---- ownership sweep: the new colours spread like ink from the origin, with a bright front
       float ring = 0.0;
       vec4 sw = info(id,8.0);
@@ -255,15 +341,18 @@
         own = mix(o5, own, inside); lg = mix(o6, lg, inside);
         ring = (1.0 - smoothstep(0.0, 6.0, abs(d - rad))) * (1.0 - smoothstep(0.85, 1.0, sw.r));
       }
-      // ---- land
+      // ---- land (skipped for open sea)
+      vec3 col = vec3(0.0);
+      vec3 deep = vec3(0.045,0.19,0.30);
+      if (landK > 0.0) {
       float lat = vMap.y;
       float dry = smoothstep(0.56, 0.80, lat + (nn-0.5)*0.14);
       vec3 grass = mix(vec3(0.40,0.50,0.27), vec3(0.55,0.57,0.32), nn);
       vec3 sand = mix(vec3(0.80,0.69,0.47), vec3(0.87,0.77,0.55), nn);
-      vec3 col = mix(grass, sand, dry);
+      col = mix(grass, sand, dry);
       col = mix(col, vec3(0.50,0.45,0.39), smoothstep(0.30, 0.56, h));
       col = mix(col, vec3(0.93,0.94,0.97), smoothstep(0.62, 0.80, h + (nn-0.5)*0.12));
-      col *= 0.90 + 0.18*fbm(px*0.19);
+      col *= 0.90 + 0.18*nz.g;
       float diff = clamp(dot(n, normalize(uLight)), 0.0, 1.0);
       col *= 0.48 + 0.68*diff;
       float owned = own.a;
@@ -275,10 +364,12 @@
       col = mix(col, vec3(0.19,0.43,0.58), river*0.9);
       if (wild > 0.5) { float g = dot(col, vec3(0.3,0.59,0.11)); col = mix(col, vec3(g)*vec3(0.80,0.76,0.70), 0.78)*0.66; col *= 0.9 + 0.1*step(0.5, fract((px.x - px.y)*0.14)); }
       col = mix(col, vec3(0.85,0.18,0.08), ex.r*(0.18 + 0.16*pulse));
-      // ---- sea
+      }
+      // ---- sea (skipped inland)
+      vec3 sea = deep;
+      if (landK < 1.0) {
       float depth = clamp(-coast/28.0, 0.0, 1.0);
-      vec3 deep = vec3(0.045,0.19,0.30);
-      vec3 sea = mix(vec3(0.16,0.53,0.58), deep, smoothstep(0.0, 0.9, depth));
+      sea = mix(vec3(0.16,0.53,0.58), deep, smoothstep(0.0, 0.9, depth));
       float w = fbm(px*0.045 + vec2(uTime*0.05, uTime*0.03));
       float w2 = fbm(px*0.12 - vec2(uTime*0.08, -uTime*0.05));
       sea *= 0.88 + 0.22*w;
@@ -288,6 +379,7 @@
       float dash = step(0.45, fract((px.x - px.y)*0.09));
       float sline = (1.0 - smoothstep(0.2, 0.9, provD)) * (1.0 - wild);
       sea = mix(sea, vec3(0.78,0.90,0.96), sline*dash*0.42);
+      }
       vec3 c = mix(sea, col, landK);
       // ---- overlays shared by land and sea
       float hb = 1.0 - smoothstep(0.4, 7.0, provD);
@@ -301,14 +393,14 @@
       c = mix(c, vec3(0.95,0.22,0.12), ex.g*(0.12 + 0.10*pulse)*landK);
       c += vec3(1.0,0.28,0.12)*ex.g*hb*(0.25 + 0.3*pulse)*landK;
       c += vec3(1.0,0.80,0.40)*ex.b*(0.16 + 0.45*hb)*landK;
-      float burn = smoothstep(0.42, 0.70, fbm(px*0.09 + vec2(3.1, 7.7)));
+      float burn = smoothstep(0.42, 0.70, nz.b);
       c = mix(c, c*vec3(0.40,0.36,0.33), ex.a*burn*landK);
       c = mix(c, own.rgb*1.35 + vec3(0.10), ring*0.55*landK);   // the front: the owner's colour, lit, never a white glare
       c += vec3(1.0,0.92,0.70)*ring*0.14*landK;
       float line = 1.0 - smoothstep(0.25, 1.05, provD);
       c = mix(c, vec3(0.12,0.09,0.06), line*0.78*landK);
       c *= 1.0 - 0.32*(1.0 - smoothstep(0.0, 1.0, abs(coast)));
-      float cl = smoothstep(0.56, 0.86, fbm(px*0.0055 + vec2(uTime*0.006, uTime*0.0025)));
+      float cl = smoothstep(0.56, 0.86, vCloud);
       c *= 1.0 - 0.15*cl;
       vec2 ed = min(vMap, 1.0 - vMap) * uSize;
       c = mix(deep*0.85, c, smoothstep(0.0, 70.0, min(ed.x, ed.y)));
@@ -330,9 +422,9 @@
     geo.computeVertexNormals();
     terrainMat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { tId: { value: idTex }, tField: { value: fieldTex }, tInfo: { value: infoTex }, uSize: { value: new THREE.Vector2(W, H) }, uTime: timeU, uLight: { value: V3(-0.55, 0.8, -0.45) }, uRows: { value: INFO_ROWS } }
+      uniforms: { tId: { value: idTex }, tField: { value: fieldTex }, tInfo: { value: infoTex }, tNoise: { value: bakeNoise() }, uSize: { value: new THREE.Vector2(W, H) }, uTime: timeU, uLight: { value: V3(-0.55, 0.8, -0.45) }, uRows: { value: INFO_ROWS } }
     });
-    const mesh = new THREE.Mesh(geo, terrainMat); scene.add(mesh);
+    const mesh = new THREE.Mesh(geo, terrainMat); mesh.renderOrder = -2; scene.add(mesh); // drawn first, so the ocean is skipped beneath it
   }
   let oceanMat;
   function buildOcean() {
@@ -342,7 +434,7 @@
       fragmentShader: 'precision highp float; uniform float uTime; varying vec2 vP; ' + NOISE + ' void main(){ float w = fbm(vP*0.03 + vec2(uTime*0.04, uTime*0.02)); vec3 c = vec3(0.045,0.19,0.30)*0.85*(0.9+0.2*w); float d = length(vP)/2600.0; c *= 1.0 - 0.55*smoothstep(0.3, 1.0, d); gl_FragColor = vec4(c,1.0); }'
     });
     const g = new THREE.PlaneGeometry(8000, 8000, 1, 1); g.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(g, oceanMat); m.position.y = -0.6; scene.add(m);
+    const m = new THREE.Mesh(g, oceanMat); m.position.y = -0.6; m.renderOrder = -1; scene.add(m);
   }
 
   // ------------------------------------------------------------------ region info texture
@@ -391,6 +483,7 @@
     infoTex.needsUpdate = true;
   }
   // ---- ownership sweeps: a region's new colours spread out from a point instead of snapping
+  const sweepsOn = () => { for (const k in sweeps) return true; return false; };
   const sweeps = {};          // idx -> {t0, dur}
   const sweepFrom = {};       // rid -> map point the next ownership change spreads from
   let animOwners = true;
@@ -1256,7 +1349,7 @@
   Bd.dirTo = (a, b) => { const A = toW(a), B = toW(b); const dx = B.x - A.x, dz = B.z - A.z, d = Math.hypot(dx, dz) || 1; return { x: dx / d, z: dz / d }; };
   const FIRE = [[1, 0.85, 0.4], [0.8, 0.12, 0.02]], SMOKE = [[0.35, 0.3, 0.28], [0.15, 0.14, 0.14]];
   const PETALS = [[1, 0.74, 0.82], [1, 0.95, 0.97], [1, 0.86, 0.5], [0.98, 0.6, 0.7]];
-  function burstAt(o, kind, opt) {
+  function burstAt(o, kind, opt) { pace.lastBusy = Math.max(pace.lastBusy, lastT + 1200);
     if (!o) return;
     opt = opt || {};
     const sc = opt.scale || 1, col = opt.color ? rgb(opt.color) : null;
@@ -1612,6 +1705,7 @@
     }
     if (moved || camMoving || shakeAmp > 0) { applyCam(); needOverlay = true; }
     camMoving = moved;
+    if ((moved && !idle) || shakeAmp > 0) pace.lastBusy = lastT; // the slow title-screen drift doesn't need 60 frames
   }
   Bd.home = function (instant) {
     const aspect = root.innerWidth / Math.max(1, root.innerHeight);
@@ -1708,6 +1802,8 @@
   function initControls() {
     const pts = new Map(); let down = null, dragMode = null, moved = 0, pinch = null;
     canvas.addEventListener('contextmenu', e => e.preventDefault());
+    for (const ev of ['pointerdown', 'pointermove', 'wheel', 'touchstart']) canvas.addEventListener(ev, markInput, { passive: true });
+    root.addEventListener('keydown', markInput);
     canvas.addEventListener('pointerdown', e => {
       canvas.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1800,7 +1896,8 @@
       const age = tNow - p.born;
       if (p.regrow && age < 0.45) o.scale.setScalar(1 + 0.16 * Math.sin(Math.min(1, age / 0.45) * Math.PI));
       else { const s = Math.min(1, age / 0.35); if (o.scale.x !== 1 || s < 1) o.scale.setScalar(Math.max(0.01, s < 1 ? 1 - Math.pow(1 - s, 3) : 1)); }
-      if (o.position.distanceToSquared(p.target) > 0.01) { o.position.lerp(p.target, 1 - Math.exp(-dt * 10)); needOverlay = true; }
+      const dx = p.target.x - o.position.x, dz = p.target.z - o.position.z, dy = p.kind === 'fleet' ? 0 : p.target.y - o.position.y;
+      if (dx * dx + dy * dy + dz * dz > 0.01) { o.position.lerp(p.target, 1 - Math.exp(-dt * 10)); needOverlay = true; } // a fleet's bobbing isn't travel
       if (p.kind === 'fleet') { o.position.y = 0.2 + Math.sin(tNow * 1.6 + o.position.x) * 0.35; o.rotation.z = Math.sin(tNow * 1.3 + o.position.z) * 0.04; }
       else o.rotation.y = Math.sin(tNow * 0.9 + o.position.x * 0.1) * 0.08;
     }
@@ -1820,13 +1917,28 @@
     updateCam(Math.min(0.05, real) || 0.016);
     tick(dt);
     animateBoard(dt);
-    if (needOverlay || floats.length || emblems.length || tweens.length || frameFns.length) { updateOverlay(); needOverlay = false; }
+    const moving = needOverlay || floats.length || emblems.length || tweens.length || frameFns.length;
+    // ambient smoke and fires don't count (they look the same at 30 frames); event bursts keep 60 while they fly (burstAt)
+    if (moving || flashes.length || glowFx.length || sweepsOn()) pace.lastBusy = Math.max(pace.lastBusy, now);
+    if (moving) { updateOverlay(); needOverlay = false; }
     renderFrame();
-    monitor(real);
   }
+  // Frame pacing: at most 60 frames a second (a 144 or 240 Hz screen would otherwise draw the board 2-4 times as often
+  // for no visible gain), and 30 while nothing moves but water, flags and pulses. Input or any effect brings back 60.
   function startLoop() {
-    const id = ++loopId; lastT = performance.now();
-    const f = now => { if (id !== loopId || !running) return; requestAnimationFrame(f); try { frame(now); } catch (e) { console.error(e); } };
+    const id = ++loopId; lastT = performance.now(); pace.last = 0;
+    const f = now => {
+      if (id !== loopId || !running) return; requestAnimationFrame(f);
+      const d = now - pace.rafPrev; pace.rafPrev = now;
+      if (d > 2 && d < pace.refresh * 1.5) pace.refresh += (d - pace.refresh) * 0.1; // the screen's refresh interval
+      const calm = now - Math.max(pace.lastBusy, pace.lastInput) > 1500;
+      pace.cap = gpu.software && qualityMode === 'auto' ? 30 : calm ? 30 : 60;
+      if (now - pace.last < 1000 / pace.cap - pace.refresh * 0.5) return;
+      const interval = now - pace.last; pace.last = now;
+      pace.fpsN++; if (now - pace.fpsT >= 1000) { pace.fps = Math.round(pace.fpsN * 1000 / (now - pace.fpsT)); pace.fpsN = 0; pace.fpsT = now; }
+      try { frame(now); } catch (e) { console.error(e); }
+      if (interval < 1000) governor(interval);
+    };
     requestAnimationFrame(f);
   }
   // in a background tab the screen stops drawing but effects keep time, so the game never waits on a hidden animation

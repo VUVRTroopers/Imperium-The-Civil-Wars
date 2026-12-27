@@ -628,7 +628,7 @@
     BD().burst(cb, 'petals'); BD().ring(cb, colorOf(e.h), { r1: 40, dur: T(0.9) });
     BD().glow(cb, 'gold', 0.8, T(1.6)); BD().glow(ca, 'gold', 0.6, T(1.6));
     const top = arc ? arc.point(0.5) : null;
-    emblem(top ? { x: top.x, y: top.y + 4, z: top.z } : cb, plaque({ title: 'Marriage alliance', sub: esc(e.bride) + ' weds ' + esc(e.groom), color: '#e0bd65', crests: crest(e.giver), mid: '<div class="rings"><i></i><i></i></div>', crests2: crest(e.h) }), { dur: 2.5 });
+    emblem(top ? { x: top.x, y: top.y + 4, z: top.z } : cb, plaque({ title: 'Marriage alliance', sub: e.joins ? esc(e.groom) + ' weds ' + esc(e.bride) + ' and joins her house' : esc(e.bride) + ' weds ' + esc(e.groom), color: '#e0bd65', crests: crest(e.giver), mid: '<div class="rings"><i></i><i></i></div>', crests2: crest(e.h) }), { dur: 2.5 });
     await W(mine ? 1.3 : 1.0);
     if (arc) arc.fade(T(0.7));
   };
