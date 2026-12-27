@@ -561,6 +561,9 @@
     return null;
   }
 
+  const lastHeir = (S, hid, bride) => !!bride && bride.house === hid && !charsOf(S, hid, x => x.role === 'heir' && x !== bride).length;
+  // why a refusal was certain (shown to the proposer); null when it was a judgement call
+  AI.whyNot = (S, hid, p) => p.kind === 'marriage' && lastHeir(S, hid, S.chars[p.bride]) ? 'onlyHeir' : null;
   AI.respond = function (S, hid, p) {
     const d = D(S, hid);
     const me = power(S, hid), them = power(S, p.from);
@@ -569,8 +572,7 @@
       case 'marriage': {
         const bride = S.chars[p.bride];
         if (bride && bride.house === p.from) return true; // they give us a bride
-        const rest = charsOf(S, hid, x => x.role === 'heir' && x !== bride);
-        if (!rest.some(x => x.gender === 'm') && !(rest.length >= 2)) return false; // keep the succession safe
+        if (lastHeir(S, hid, bride)) return false; // she is our only heir: giving her away could end the line (daughters inherit too)
         return them > me * 0.8 || rand() < 0.65;
       }
       case 'truce': { const m = M(S, hid); if (m.war && m.war[p.from]) return false; return them > me * 0.7 || rand() < 0.6; }

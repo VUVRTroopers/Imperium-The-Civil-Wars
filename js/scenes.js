@@ -895,7 +895,7 @@
   };
   H.reply = async e => {
     const s = S(), v = X.viewer();
-    if (e.p.from === v && X.toast) X.toast({ icon: e.accept ? 'check' : 'close', title: 'House ' + s.houses[e.p.to].name + (e.accept ? ' accepts' : ' declines'), text: R().describeProposal(s, e.p), color: e.accept ? '#2b7a4b' : '#a5262c' });
+    if (e.p.from === v && X.toast) X.toast({ icon: e.accept ? 'check' : 'close', title: 'House ' + s.houses[e.p.to].name + (e.accept ? ' accepts' : ' declines'), text: R().describeProposal(s, e.p) + (e.reason ? ' · ' + e.reason + '.' : ''), color: e.accept ? '#2b7a4b' : '#a5262c' });
   };
 
   // ------------------------------------------------------------------ playing a batch of events

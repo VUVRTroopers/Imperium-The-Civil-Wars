@@ -140,12 +140,16 @@
     return a + ' sends an envoy to ' + b;
   }
   R.describeProposal = describe;
-  function respond(S, who, pid, accept) {
+  function respond(S, who, pid, accept, why) {
     const i = S.proposals.findIndex(p => p.id === pid); if (i < 0) return E('That offer has lapsed.');
     const p = S.proposals[i]; if (p.to !== who) return E('Not addressed to you.');
     S.proposals.splice(i, 1);
     const a = H(S, p.from), b = H(S, p.to);
-    if (!accept) { log(S, who, 'scroll', 'House ' + b.name + ' declines: ' + describe(S, p) + '.', { diplo: true }); fx(S, { type: 'reply', p, accept: false }); return OK(); }
+    if (!accept) {
+      const reason = why === 'onlyHeir' && p.kind === 'marriage' && S.chars[p.bride] ? S.chars[p.bride].name + ' is their only heir' : null; // presentation only
+      log(S, who, 'scroll', 'House ' + b.name + ' declines: ' + describe(S, p) + (reason ? ' (' + reason + ')' : '') + '.', { diplo: true });
+      fx(S, { type: 'reply', p, accept: false, reason }); return OK();
+    }
     const v = validProposal(S, p.from, p); if (!v.ok) { log(S, who, 'scroll', 'The offer can no longer be honoured (' + v.err + ')', { diplo: true }); return v; }
     switch (p.kind) {
       case 'marriage': R.marry(S, p.bride, p.groom); break;
@@ -195,7 +199,7 @@
     if (S.phase === 'over') return E('The game is over.');
     const hid = cmd.house;
     const h = H(S, hid); if (!h || !h.alive) return E('Unknown house.');
-    if (cmd.type === 'respond') return respond(S, hid, cmd.pid, !!cmd.accept);
+    if (cmd.type === 'respond') return respond(S, hid, cmd.pid, !!cmd.accept, cmd.why);
     if (BATTLE_CMDS.includes(cmd.type)) {
       if (!S.battle || S.battle.att !== hid) return E('No battle to command.');
       if (cmd.type === 'battleRound') { R.battleRound(S); return OK(); }

@@ -50,7 +50,7 @@
     const S = GM.S;
     for (const p of S.proposals.slice()) {
       const t = S.houses[p.to];
-      if (t && t.alive && t.ctrl !== 'human') R.exec(S, { type: 'respond', house: p.to, pid: p.id, accept: AI.respond(S, p.to, p) });
+      if (t && t.alive && t.ctrl !== 'human') { const yes = AI.respond(S, p.to, p); R.exec(S, { type: 'respond', house: p.to, pid: p.id, accept: yes, why: yes ? null : AI.whyNot(S, p.to, p) }); }
     }
   }
   let syncCounter = 0;

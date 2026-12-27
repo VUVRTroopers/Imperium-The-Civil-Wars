@@ -878,9 +878,14 @@
         const pairs = [];
         for (const d of thD) for (const g of myS) pairs.push([d, g]);
         for (const d of myD) for (const g of thS) pairs.push([d, g]);
-        pairs.sort((a, b) => (b[1].id === form.mine || b[0].id === form.mine) - (a[1].id === form.mine || a[0].id === form.mine) || (b[1].role === 'caesar') - (a[1].role === 'caesar'));
-        if (!pairs.length) f += '<span class="ctx">No possible match: one house must offer an unmarried daughter, the other an unmarried son or Caesar.</span>';
-        else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + '">' + esc(p[0].name) + ' (' + typeName(p[0].type) + ') weds ' + esc(p[1].name) + (p[1].role === 'caesar' ? ' (Caesar)' : '') + ' (' + typeName(p[1].type) + ')</option>').join('') + '</select>';
+        // a bride who is her house's last heir: a CPU house will not part with her
+        const lastHeir = d => !R.charsOf(s, d.house, x => x.role === 'heir' && x !== d).length;
+        const sure = p => p[0].house === hid || !lastHeir(p[0]);
+        pairs.sort((a, b) => sure(b) - sure(a) || (b[1].id === form.mine || b[0].id === form.mine) - (a[1].id === form.mine || a[0].id === form.mine) || (b[1].role === 'caesar') - (a[1].role === 'caesar'));
+        const anyBride = R.HOUSES.some(x => R.charsOf(s, x.id, c => R.canGive(c)).length);
+        if (!pairs.length) f += '<span class="ctx">' + (anyBride ? 'No possible match: one house must offer an unmarried daughter, the other an unmarried son or Caesar.' : 'No house has an unmarried daughter yet. Children are born once a Caesar marries, so until then the only match is a commoner (Dynasty panel, −20 approval).') + '</span>';
+        else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + '">' + esc(p[0].name) + ' (' + typeName(p[0].type) + (sure(p) ? '' : ' · only heir') + ') weds ' + esc(p[1].name) + (p[1].role === 'caesar' ? ' (Caesar)' : '') + ' (' + typeName(p[1].type) + ')' + '</option>').join('') + '</select>' +
+          (pairs.some(p => !sure(p)) && s.houses[to].ctrl !== 'human' ? '<div class="ctx">A CPU house will not give away its only heir.</div>' : '');
         if (pairs.length) f += '<button class="btn pri" data-send>' + icon('ring') + 'Propose</button>';
       } else if (k === 'tribute') {
         const g = s.houses[to];

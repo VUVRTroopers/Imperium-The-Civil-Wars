@@ -32,7 +32,8 @@
   const myBattle = () => { const s = S(); if (s.battle && s.battle.att === P) return s.battle; const b = s.lastBattle; return b && b.att === P && b.round0 === s.round ? b : null; };
   const won = () => { const b = ctx.battle && (S().battles || []).concat(S().lastBattle || []).find(x => x && x.id === ctx.battle); return !!(b && b.result === 'att'); };
   const brideHouse = () => S().order.filter(k => k !== P && S().houses[k].alive && !S().houses[k].skipped && R.charsOf(S(), k, x => R.canGive(x)).length)
-    .sort((a, b) => R.charsOf(S(), b, x => R.canGive(x)).length - R.charsOf(S(), a, x => R.canGive(x)).length)[0] || null;
+    .sort((a, b) => spare(b) - spare(a) || R.charsOf(S(), b, x => R.canGive(x)).length - R.charsOf(S(), a, x => R.canGive(x)).length)[0] || null;
+  const spare = k => R.charsOf(S(), k, x => x.role === 'heir').length >= 2; // she is not the house's only heir
   const children = () => { const c = caesar(); return c ? R.charsOf(S(), P, x => x.parent === c.id && x.alive) : []; };
   function bestAttack() {
     const s = S(), cur = sel(); if (!cur || !cur.ids.length) return null;
@@ -154,7 +155,7 @@
         text: 'Choose the couple from the list (your Caesar should be the groom) and send the envoy. CPU houses answer at once; human players answer on their own turn.',
         act: 'Click Propose.' },
       { id: 'marry-result', r: 2, title: () => married() ? 'A wedding!' : 'Refused', next: 'Next', skip: () => !ctx.bride || (!married() && !ctx.refused),
-        text: () => married() ? 'House ' + esc(S().houses[ctx.bride].name) + ' agreed. Your Caesar is married, his children were born at once (see the chronicle), and the alliance lasts as long as the couple lives.' : 'House ' + esc(S().houses[ctx.bride].name) + ' refused. Houses guard their daughters when they have few heirs of their own. You could court another house, but let us take the sure road.' },
+        text: () => married() ? 'House ' + esc(S().houses[ctx.bride].name) + ' agreed. Your Caesar is married, his children were born at once (see the chronicle), and the alliance lasts as long as the couple lives.' : 'House ' + esc(S().houses[ctx.bride].name) + ' refused. Even a house that can spare a daughter may say no; the chronicle shows any reason it gives. You could court another house, but let us take the sure road.' },
       { id: 'commoner-open', r: 2, title: 'Marry a commoner', skip: () => married(), target: () => modal() && modal() !== 'dynasty' ? '#modalX' : '#bDyn', done: () => modal() === 'dynasty',
         text: 'Without a wife there will be no heirs, and from next turn your Caesar may die. A commoner bride costs 20 approval, but children are born at once.',
         act: () => modal() && modal() !== 'dynasty' ? 'Close this window, then click the crown button to open your dynasty.' : 'Click the crown button to open your dynasty.' },
