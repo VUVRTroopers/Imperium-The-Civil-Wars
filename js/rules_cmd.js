@@ -60,15 +60,17 @@
     for (let i = 0; i < n; i++) newUnit(S, type, hid, loc, { fresh: true, watch: rid === 'noricum' || undefined, lvl: lvl || undefined });
     const nm = type === 'SIC' ? 'level ' + lvl + ' Sicari' + (n > 1 ? 'i' : 'us') : n + ' ' + UNITS[type].name;
     log(S, hid, type === 'SIC' ? 'dagger' : rid === 'noricum' ? 'tower' : 'helmet', 'House ' + h.name + ' ' + (rid === 'noricum' ? 'sends ' + nm + ' to the Imperial Watch' : 'recruits ' + (type === 'SIC' ? n + ' ' : '') + nm + ' at ' + reg(loc).name) + ' (−' + cost + ').', { region: loc, private: type === 'SIC' ? hid : undefined, minor: type === 'SIC' });
-    fx(S, { type: 'recruit', region: loc, h: hid });
+    fx(S, { type: 'recruit', region: loc, h: hid, utype: type, n, watch: rid === 'noricum', spy: type === 'SIC' });
     return OK();
   }
   function disband(S, hid, ids) {
     const us = ids.map(id => S.units[id]).filter(Boolean);
     if (!us.length) return E('Nothing selected.');
     if (us.some(u => u.owner !== hid || u.watch || u.garrison)) return E('Those units cannot be disbanded.');
+    const where = us[0].ship && S.units[us[0].ship] ? S.units[us[0].ship].loc : us[0].loc;
     for (const u of us) killUnit(S, u);
     log(S, hid, 'scroll', 'House ' + H(S, hid).name + ' disbands ' + us.length + ' unit(s).', { minor: true });
+    fx(S, { type: 'disband', h: hid, region: where, n: us.length });
     return OK();
   }
 
@@ -147,8 +149,8 @@
     const v = validProposal(S, p.from, p); if (!v.ok) { log(S, who, 'scroll', 'The offer can no longer be honoured (' + v.err + ')', { diplo: true }); return v; }
     switch (p.kind) {
       case 'marriage': R.marry(S, p.bride, p.groom); break;
-      case 'truce': S.truces[tkey(p.from, p.to)] = true; log(S, p.from, 'hand', 'Houses ' + a.name + ' and ' + b.name + ' agree a truce: their armies may pass and share ground.', { big: true }); break;
-      case 'loan': { const amt = Math.min(p.amount, b.denarii); b.denarii -= amt; a.denarii += amt; log(S, p.to, 'coin', 'House ' + b.name + ' lends ' + amt + ' denarii to House ' + a.name + '.'); break; }
+      case 'truce': S.truces[tkey(p.from, p.to)] = true; log(S, p.from, 'hand', 'Houses ' + a.name + ' and ' + b.name + ' agree a truce: their armies may pass and share ground.', { big: true }); fx(S, { type: 'truce', a: p.from, b: p.to }); break;
+      case 'loan': { const amt = Math.min(p.amount, b.denarii); b.denarii -= amt; a.denarii += amt; log(S, p.to, 'coin', 'House ' + b.name + ' lends ' + amt + ' denarii to House ' + a.name + '.'); fx(S, { type: 'gift', from: p.to, to: p.from, amt }); break; }
       case 'fealtyOffer': { if (b.denarii < p.amount) return E('Not enough denarii.'); b.denarii -= p.amount; a.denarii += p.amount; swear(S, p.from, p.to); break; }
       case 'fealtyDemand': { if (a.denarii < p.amount) return E('They can no longer pay.'); a.denarii -= p.amount; b.denarii += p.amount; const r = swear(S, p.to, p.from); if (!r.ok) return r; break; }
     }
@@ -167,6 +169,7 @@
     c.role = 'watch';
     newUnit(S, 'CA', hid, 'noricum', { watch: true });
     log(S, hid, 'tower', c.name + ' (' + TYPE_INFO[c.type].name + ') joins the Imperial Watch at Noricum, bringing a unit of Cataphracts. He renounces the succession.', { region: 'noricum' });
+    fx(S, { type: 'recruit', region: 'noricum', h: hid, utype: 'CA', n: 1, watch: true, heir: c.name });
     if (!S.watch.commander || !S.chars[S.watch.commander] || !S.chars[S.watch.commander].alive) R.chooseCommander(S);
     return OK();
   }
@@ -180,6 +183,8 @@
     newUnit(S, 'WE', hid, spot, { fresh: true });
     addAppr(S, hid, -5, 'Sacrifice'); h.sacrificed++;
     log(S, hid, 'fire', c.name + ' is given to Baal-Hammon. A War Elephant arrives at ' + reg(spot).name + '. Approval −5.', { big: true });
+    fx(S, { type: 'sacrifice', h: hid, region: spot, name: c.name });
+    fx(S, { type: 'recruit', region: spot, h: hid, utype: 'WE', n: 1 });
     return OK();
   }
 
@@ -230,12 +235,14 @@
         if (amt <= 0 || amt > h.denarii) return E('Not enough denarii.');
         h.denarii -= amt; t.denarii += amt;
         log(S, hid, 'coin', 'House ' + h.name + ' sends ' + amt + ' denarii to House ' + t.name + '.');
+        fx(S, { type: 'gift', from: hid, to: cmd.to, amt });
         return OK();
       }
       case 'war': {
         if (!truce(S, hid, cmd.to)) return E('No truce to break.');
         delete S.truces[tkey(hid, cmd.to)];
         log(S, hid, 'swords', 'House ' + h.name + ' renounces its truce with House ' + H(S, cmd.to).name + '.', { big: true });
+        fx(S, { type: 'truceBroken', a: hid, b: cmd.to });
         return OK();
       }
       case 'convert': {
@@ -243,6 +250,7 @@
         if (h.denarii < R.convertCost) return E('Conversion costs ' + R.convertCost + ' denarii.');
         h.denarii -= R.convertCost; h.religion = cmd.religion;
         log(S, hid, 'temple', 'House ' + h.name + ' converts to ' + RELIGIONS[cmd.religion].name + ' (−' + R.convertCost + ').', { big: true });
+        fx(S, { type: 'convert', h: hid, religion: cmd.religion });
         return OK();
       }
     }

@@ -30,6 +30,21 @@ A browser version of the Roman grand-strategy board game. Open `index.html` in a
 - The top bar opens the panels: Dynasty, Diplomacy, Imperial Watch, Chronicle and Menu.
 - The **Chronicle** on the right logs every move, roll and automatic board action in order. Filter it by *Major*, *War* or *Mine*, and open any battle for a round-by-round report with every die roll.
 
+## On the board
+
+Everything that happens is shown where it happens on the map, and the Chronicle records it in words.
+
+- **Battles** are fought on the contested territory. Both armies stand in two lines and each duel plays out: the striker lunges, sparks mean a wound, a blue flash a block and dust a miss. A figure falls when every unit it stands for is dead. The bar under the top HUD counts the living on each side. In your own battles the battle panel docks at the bottom of the screen so the field stays in view.
+- **Armies** march along their route behind a standard; fleets sail.
+- **Territory changing hands** sweeps the new owner's colour across the province from the side it was taken from, and a banner is planted. Taking another house's land shows a *Captured* plaque.
+- **Cities** rise when founded and grow as you invest. A sacked city burns, and a plaque shows the output it lost.
+- **Recruits** muster at the city, with a chip naming the new units.
+- **Invasions:** the Huns gather at their camp, ride on Noricum, and are either held by the Watch or break through. Franks, Goths, Picts and Persians cross the frontier with a plaque naming the warbands. Raiders that sack a city ride home.
+- **Dynasty and diplomacy:** a marriage draws a gold arc between the two capitals. Births, deaths, successions, oaths of fealty, truces, gifts, assassinations, sacrifices and fallen houses each get a plaque at the place concerned.
+- **Turns** open with a banner naming the house and the round. The board's own actions at the end of a round (income, revolts, rebels, invasions) play out one after another.
+
+**Menu → Settings** sets the CPU animation speed (*Instant*, *Fast*, *Normal* or *Slow*), whether the camera follows the action, sound, and **Graphics**: *Auto* adds glow and colour grading and drops them on slow devices, *High* always uses them, and *Low* is plain rendering.
+
 ## Rule interpretations (as agreed)
 
 - **Combat:** "duels to the end".
@@ -61,6 +76,8 @@ A browser version of the Roman grand-strategy board game. Open `index.html` in a
 | `js/mapdata.js`, `js/mapgen.js` | Province shapes and the generated map (adjacency, coast, relief) |
 | `js/rules*.js` | The rules engine: state, economy, dynasty, battles, intrigue, invasions, victory |
 | `js/ai.js` | CPU players |
-| `js/render.js` | WebGL board (three.js): terrain shader, sea, cities, pieces, particles, camera |
+| `js/render.js` | WebGL board (three.js): terrain shader, sea, cities, pieces, particles, glow and colour grading, camera |
+| `js/scenes.js` | Board animations: battles fought on the map, marches, invasions, claims, and a plaque or chip for every event |
 | `js/ui.js`, `js/icons.js` | HUD, panels, chronicle, battle reports, sound |
+| `js/tutorial.js` | The guided tutorial |
 | `js/net.js`, `js/main.js` | Online play and the game controller |

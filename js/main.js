@@ -161,6 +161,7 @@
     GM.viewer = humans.length > 1 && GM.mode === 'local' ? null : humans[0] || null; // hot-seat: always open behind the curtain
     GM.allSpies = !S.order.some(id => S.houses[id].ctrl === 'human');
     BD.setIdle(false);
+    if (root.IMP_SCENES) root.IMP_SCENES.reset(); // clear figures, plaques and battle lines from any earlier game
     $('setup').classList.add('hidden'); $('online').classList.add('hidden');
     $('hud').classList.remove('hidden');
     U.resetSel(); U.skipCards(); U.chronicleReset();
@@ -184,6 +185,7 @@
     NET.close();
     GM.S = null; GM.mode = 'local'; GM.seats = {}; GM.mySeats = []; GM.lobby = null;
     if (U.modalOpen()) U.closeModal();
+    if (root.IMP_SCENES) root.IMP_SCENES.reset();
     U.resetSel(); U.waitScreen(null);
     $('hud').classList.add('hidden');
     showSetup();

@@ -398,6 +398,7 @@
     on = false; clearInterval(timer); cancelAnimationFrame(raf); document.body.classList.remove('tut', 'coOpen');
     if (coach) coach.remove(); if (ring) ring.remove(); coach = ring = null;
     if (GM) GM.tutorial = false;
+    if (U.updateInsets) U.updateInsets(); // the board may centre on the space beside the chronicle again
     if (was && !silent && GM && GM.S) U.toast({ icon: 'laurel', title: completed ? 'Tutorial complete' : 'Tutorial closed', text: 'The match is yours to finish. The Rules are in the menu.', color: '#b0852c', ms: 6000 });
   };
   T.active = () => on;

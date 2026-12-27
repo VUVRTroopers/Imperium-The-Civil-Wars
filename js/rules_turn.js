@@ -112,6 +112,7 @@
     const txt = kids.map(k => k.name + ' (' + TYPE_INFO[k.type].name + (k.gender === 'f' ? ', daughter' : ', son') + ')').join('; ');
     log(S, caesar.house, 'child', caesar.name + ' is blessed with ' + n + ' child' + (n > 1 ? 'ren' : '') + ' (roll ' + d + '): ' + txt + '. Approval +' + n + '.');
     card(S, caesar.house, { icon: 'child', title: n + (n > 1 ? ' children are' : ' child is') + ' born', text: txt, kind: 'dynasty' });
+    fx(S, { type: 'birth', h: caesar.house, kids: kids.map(k => k.gender) });
     return kids;
   }
   R.rollChildren = rollChildren;
@@ -145,6 +146,7 @@
     addAppr(S, hid, appr, 'New Caesar');
     log(S, hid, 'crown', next.name + ' (' + TYPE_INFO[next.type].name + (next.gender === 'f' ? ', a woman' : '') + ') becomes Caesar of House ' + h.name + '. Approval ' + (appr >= 0 ? '+' : '') + appr + '.' + (vanished.length ? ' Unmarried siblings leave the court: ' + vanished.join(', ') + '.' : ''), { big: true });
     card(S, hid, { icon: 'crown', title: 'Hail ' + next.name, text: TYPE_INFO[next.type].name + ' Caesar of House ' + h.name + '. Approval ' + (appr >= 0 ? '+' : '') + appr + (next.spouse ? '' : '. Unmarried: find a bride or marry a commoner.'), kind: 'dynasty' });
+    fx(S, { type: 'succession', h: hid, name: next.name, fem: next.gender === 'f' });
     if (next.spouse && !next.hadChildren) rollChildren(S, next);
     return next;
   }
@@ -160,6 +162,7 @@
       a.spouse = sp.id;
       addAppr(S, a.house, -20, 'Commoner marriage');
       log(S, a.house, 'ring', a.name + ' marries the commoner ' + sp.name + ' (' + TYPE_INFO[sp.type].name + '). Approval −20.');
+      fx(S, { type: 'marriage', h: a.house, commoner: true, a: a.name, b: sp.name });
       if (a.role === 'caesar' && !a.hadChildren) rollChildren(S, a);
       return sp;
     }
@@ -170,6 +173,7 @@
     addAppr(S, giver, 3, 'Marriage'); addAppr(S, groom.house, 3, 'Marriage');
     log(S, groom.house, 'ring', 'Marriage alliance: ' + bride.name + ' of House ' + H(S, giver).name + ' weds ' + groom.name + ' of House ' + H(S, groom.house).name + '. Both houses +3 approval; they may not attack each other while the couple lives.', { big: true });
     card(S, null, { icon: 'ring', title: 'A marriage alliance', text: bride.name + ' weds ' + groom.name + '. Houses ' + H(S, giver).name + ' and ' + H(S, groom.house).name + ' are bound.', kind: 'diplo', hs: [giver, groom.house] });
+    fx(S, { type: 'marriage', h: groom.house, giver, bride: bride.name, groom: groom.name });
     if (groom.role === 'caesar' && !groom.hadChildren) rollChildren(S, groom);
     return bride;
   }
@@ -267,6 +271,7 @@
           if (roll <= th) {
             log(S, hid, 'skull', c.name + ' dies of natural causes in the ' + ordinal(c.reign) + ' turn of his reign (rolled ' + roll + ', died on ≤' + th + ').', { big: true, roll, need: th });
             card(S, hid, { icon: 'skull', title: c.name + ' is dead', text: 'Natural causes, turn ' + c.reign + ' of the reign (rolled ' + roll + ' ≤ ' + th + ').', kind: 'death' });
+            fx(S, { type: 'death', h: hid, name: c.name, cause: 'natural' });
             succession(S, hid, c, 'natural');
           } else log(S, hid, 'heart', c.name + ' survives turn ' + c.reign + ' of his reign (rolled ' + roll + ', needed >' + th + ').', { roll, need: th, minor: true });
         }
@@ -372,7 +377,7 @@
     S.horde.push({ groups, extra, arrive: S.round + 1 });
     log(S, null, 'horse', 'The Huns gather beyond the Danube: ' + g + ' group' + (g > 1 ? 's' : '') + ' (' + groups.map(x => x.size + ' Huns, rolled ' + x.roll).join('; ') + ') each led by a Steppe King' + (extra ? ', plus ' + extra + ' tributary warriors' : '') + '. They strike Noricum at the end of next round.', { big: true, faction: 'huns' });
     card(S, null, { icon: 'horse', title: 'The Huns are coming', text: (total + g + extra) + ' warriors (' + g + ' Steppe King' + (g > 1 ? 's' : '') + ') will strike the Imperial Watch at Noricum at the end of round ' + (S.round + 1) + '.', kind: 'invasion', region: 'noricum', faction: 'huns' });
-    fx(S, { type: 'horde', round: S.round + 1 });
+    fx(S, { type: 'horde', round: S.round + 1, n: total + g + extra, groups: g });
   }
   function hordeArrives(S) {
     const due = S.horde.filter(x => x.arrive <= S.round);
@@ -383,12 +388,13 @@
       for (let i = 0; i < (hd.extra || 0); i++) ids.push(newUnit(S, 'WAR', 'huns', 'noricum').id);
       const defenders = unitsAt(S, 'noricum', u => onLand(u) && !isSpy(u) && hostile(S, 'huns', u.owner) && u.owner !== 'huns');
       log(S, null, 'horse', 'The Hun horde (' + ids.length + ') falls upon Noricum!' + (defenders.length ? ' The Imperial Watch (' + defenders.length + ') stands to meet them.' : ' The Watch is empty — the passes lie open.'), { big: true, faction: 'huns', region: 'noricum' });
-      fx(S, { type: 'invasion', faction: 'huns', region: 'noricum' });
+      fx(S, { type: 'invasion', faction: 'huns', region: 'noricum', n: ids.length });
       if (defenders.length) {
         R.startBattle(S, 'huns', ids, 'noricum', { auto: true, origin: 'noricum', invasion: true });
         R.resolveAuto(S);
       }
       const left = unitsAt(S, 'noricum', u => u.owner === 'huns').length;
+      fx(S, { type: 'invasionResult', faction: 'huns', region: 'noricum', left });
       if (left) card(S, null, { icon: 'horse', title: 'The Huns break through', text: left + ' Huns pour through Noricum and ride for the richest cities of the Empire.', kind: 'invasion', region: 'noricum', faction: 'huns' });
       else card(S, null, { icon: 'shield', title: 'The Watch holds', text: 'The Imperial Watch has thrown back the Huns at Noricum.', kind: 'invasion', region: 'noricum', faction: 'huns' });
     }
@@ -407,11 +413,12 @@
     const ids = [];
     for (let i = 0; i < 5 + extra; i++) ids.push(newUnit(S, 'WAR', f, at).id);
     log(S, null, 'axe', 'Invasion! ' + (5 + extra) + ' ' + F.name + ' warbands strike ' + reg(at).name + ' (roll ' + d + ').', { big: true, faction: f, region: at });
-    fx(S, { type: 'invasion', faction: f, region: at });
+    fx(S, { type: 'invasion', faction: f, region: at, n: ids.length });
     const defenders = unitsAt(S, at, u => onLand(u) && !isSpy(u) && u.owner !== f && hostile(S, f, u.owner) && !R.isFaction(u.owner));
     if (defenders.length) { R.startBattle(S, f, ids, at, { auto: true, origin: at, invasion: true }); R.resolveAuto(S); }
     else raidSack(S, f, at);
     const left = unitsAt(S, at, u => u.owner === f).length;
+    fx(S, { type: 'invasionResult', faction: f, region: at, left });
     card(S, null, { icon: 'axe', title: F.name + ' invade ' + reg(at).name, text: left ? left + ' warbands have broken through and will raid the richest holdings.' : 'The invaders were destroyed at the frontier.', kind: 'invasion', region: at, faction: f });
   }
   function raidable(S, f, rid) {
@@ -429,7 +436,7 @@
     const pen = (S.cfg && S.cfg.variant && S.cfg.variant.raidAppr != null) ? S.cfg.variant.raidAppr : 20; // variant switch; the agreed rule is −20
     if (pen) addAppr(S, st.owner, -pen, 'City sacked');
     log(S, st.owner, 'fire', 'The ' + FACTIONS[f].name + ' sack ' + reg(rid).name + ': its output falls from ' + before + ' to ' + c.size + '. House ' + H(S, st.owner).name + ' approval −' + pen + '.', { big: true, region: rid, faction: f });
-    fx(S, { type: 'sack', region: rid });
+    fx(S, { type: 'sack', region: rid, by: f, before, after: c.size, prev: st.owner });
     if (!(S.cfg && S.cfg.variant && S.cfg.variant.raidHome === false)) goHome(S, f, rid); // agreed reading: raiders attack the richest holdings they can find, sack one city and go home with the plunder
     return true;
   }
@@ -500,6 +507,7 @@
         if (roll <= th) {
           removeChar(S, cmd); cmd.role = 'dead';
           log(S, cmd.house, 'skull', cmd.name + ', commander of the Imperial Watch, dies at his post (rolled ' + roll + ' ≤ ' + th + ').', { big: true, region: 'noricum' });
+          fx(S, { type: 'death', h: cmd.house, name: cmd.name, cause: 'watch', region: 'noricum' });
           W.commander = null; cmd = null;
         }
       }
@@ -533,6 +541,7 @@
 
   function respawn(S) {
     let back = [], lost = [];
+    const lostIds = [], backIds = []; // for the board's animation only
     for (const r of MAP().regions) {
       if (r.type !== 'land' || r.id === 'noricum') continue;
       const st = S.regions[r.id];
@@ -540,11 +549,12 @@
       if (occ) continue;
       const own = st.owner ? H(S, st.owner) : null;
       if (st.city && own) continue;
-      if (own && !st.city) { lost.push(r.name + ' (' + own.name + ')'); st.owner = null; spawnNative(S, r.id); continue; }
+      if (own && !st.city) { lost.push(r.name + ' (' + own.name + ')'); lostIds.push(r.id); st.owner = null; spawnNative(S, r.id); continue; }
       if (!own && st.city) { newUnit(S, 'REB', 'rebels', r.id); continue; }
-      if (!own && st.cleared) { spawnNative(S, r.id); back.push(r.name); }
+      if (!own && st.cleared) { spawnNative(S, r.id); back.push(r.name); backIds.push(r.id); }
     }
     if (lost.length) log(S, null, 'flag', 'Ungarrisoned lands without a city slip back to the rebels: ' + lost.join(', ') + '.', { big: lost.length > 0 });
     if (back.length) log(S, null, 'flag', 'Rebels reoccupy empty lands: ' + back.join(', ') + '.', { minor: true });
+    if (lostIds.length || backIds.length) fx(S, { type: 'respawn', lost: lostIds, back: backIds });
   }
 })(typeof window !== 'undefined' ? window : globalThis);

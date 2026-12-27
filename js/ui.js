@@ -131,7 +131,12 @@
       fanfare: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.14, 0.5, 'triangle', 0.1)); },
       fail: () => { tone(330, 0, 0.35, 'triangle', 0.1, 200); tone(247, 0.18, 0.5, 'triangle', 0.08, 150); },
       fire: () => { noise(0, 0.7, 700, 0.25, 0.6); },
-      click: () => { tone(700, 0, 0.05, 'square', 0.03); }
+      click: () => { tone(700, 0, 0.05, 'square', 0.03); },
+      chime: () => { [1046, 1318, 1568].forEach((f, i) => tone(f, i * 0.09, 0.7, 'sine', 0.07)); },
+      toll: () => { tone(196, 0, 1.6, 'sine', 0.16, 190); tone(392, 0, 1.0, 'sine', 0.05); },
+      stab: () => { noise(0, 0.12, 3800, 0.25, 2); tone(520, 0.02, 0.3, 'triangle', 0.06, 180); },
+      rumble: () => { noise(0, 1.3, 120, 0.5, 0.7); tone(55, 0, 1.2, 'sine', 0.25, 40); },
+      muster: () => { tone(392, 0, 0.16, 'triangle', 0.08); tone(523, 0.12, 0.28, 'triangle', 0.08); }
     };
     return { play: k => { if (GM && GM.settings.sound && P[k]) try { P[k](); } catch (e) { /* audio unavailable */ } }, unlock: () => C() };
   })();
@@ -176,6 +181,8 @@
     GM = game;
     hydrate();
     BD.onPick = onPick; BD.onHover = onHover; BD.onBadge = onBadge;
+    if (root.IMP_SCENES) root.IMP_SCENES.init({ viewer, sfx: SFX.play, toast, hname, hcol, openBattleReport: id => openBattleReport(id), openDiplomacy: () => openDiplomacy(), unitIcon: t => IC.UNIT_ICON[t] || 'helmet', isLocal: hid => GM.localHuman(hid), status: t => { const rb = $('ribbon'); if (!rb) return; if (t) rb.innerHTML = '<div class="wait">' + icon('hourglass') + '<span class="spin"></span>' + esc(t) + '</div>'; else ribbon(); } });
+    BD.setQuality(GM.settings.quality || 'auto');
     $('modalX').onclick = closeModal;
     $('modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal' && modal && !modal.sticky) closeModal(); });
     $('bDyn').onclick = () => openDynasty();
@@ -212,6 +219,12 @@
     });
     document.addEventListener('pointerdown', () => SFX.unlock(), { once: true });
     if (root.innerWidth < 900) $('chron').classList.add('collapsed');
+    // the board centres its camera moves on the part of the screen the chronicle leaves free
+    const insets = () => { const c = $('chron'); BD.setInsetRight(!GM.tutorial && root.innerWidth >= 1000 && c && !c.classList.contains('collapsed') && !$('hud').classList.contains('hidden') ? c.offsetWidth + 20 : 0); };
+    new MutationObserver(insets).observe($('chron'), { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(insets).observe($('hud'), { attributes: true, attributeFilter: ['class'] });
+    root.addEventListener('resize', insets);
+    U.updateInsets = insets; insets();
     { // keep side panels clear of the (wrapping) top bar
       const top = $('top'), setTop = () => document.documentElement.style.setProperty('--topH', (top.offsetHeight || 56) + 'px');
       if (root.ResizeObserver) { const topObs = new ResizeObserver(setTop); topObs.observe(top); }
@@ -623,12 +636,13 @@
     const body = $('modalBody'); body.innerHTML = html;
     $('modalX').classList.toggle('hidden', !!opts.sticky);
     $('modal').classList.remove('hidden');
-    $('modalBox').style.width = opts.wide ? 'min(1080px,96vw)' : '';
+    $('modal').classList.toggle('dock', !!opts.dock); // docked: a panel along the bottom that leaves the board in view
+    $('modalBox').style.width = opts.dock ? '' : opts.wide ? 'min(1080px,96vw)' : '';
     hideTip();
     if (bind) bind(body);
   }
   function closeModal() {
-    const m = modal; modal = null; $('modal').classList.add('hidden');
+    const m = modal; modal = null; $('modal').classList.add('hidden'); $('modal').classList.remove('dock');
     if (m && m.onClose) m.onClose();
     GM.kick && GM.kick();
   }
@@ -959,6 +973,7 @@
     const s = S(), B = s.battle;
     if (!B) return;
     liveBattle = B.id;
+    if (root.IMP_SCENES) root.IMP_SCENES.ensureLive();
     const render = () => {
       const s = S();
       const B = s.battle && s.battle.id === liveBattle ? s.battle : (s.lastBattle && s.lastBattle.id === liveBattle ? s.lastBattle : null);
@@ -978,7 +993,7 @@
       $('bAuto').onclick = () => go('battleAuto');
       const rt = $('bRet'); if (rt) rt.onclick = () => go('battleRetreat');
     };
-    openModal('Battle', 'swords', '', null, { kind: 'battle', render, sticky: true, wide: true, onClose: () => { liveBattle = null; } });
+    openModal('Battle', 'swords', '', null, { kind: 'battle', render, sticky: true, wide: true, dock: true, onClose: () => { liveBattle = null; if (root.IMP_SCENES) root.IMP_SCENES.endLive(); } });
     render();
   };
   function openBattleReport(bid) {
@@ -1060,60 +1075,9 @@
   // ------------------------------------------------------------------ effect playback
   U.playFx = async function (fx, opts) {
     opts = opts || {};
-    const s = S(), view = viewer();
-    const appr = {};
-    let clashes = 0;
-    const sp = GM.settings.speed;
-    const anim = () => sp > 0 && !GM.skipAnim;
-    const follow = !opts.human && GM.settings.follow;
-    const W = t => anim() ? BD.wait(t / sp) : null;
-    for (const e of fx) {
-      if (e.type === 'appr') { if (e.h === view) appr[e.why] = (appr[e.why] || 0) + e.v; continue; }
-      if (!anim()) continue;
-      switch (e.type) {
-        case 'turn': {
-          const h = s.houses[e.h]; if (!h) break;
-          if (h.ctrl !== 'human' && !opts.quietTurn) { if (follow && GM.settings.speed <= 1) BD.focus(h.capital, { dist: Math.min(BD.camState().dist, 700) }); await banner('House ' + h.name, 'Round ' + s.round, h.color, 1.0 / sp); }
-          break;
-        }
-        case 'move': {
-          if (follow) BD.focusIfFar(e.path[e.path.length - 1]);
-          await BD.moveGhost(s, e.owner, e.path, e.units, sp);
-          break;
-        }
-        case 'battleStart': if (follow) BD.focusIfFar(e.region); BD.burst(e.region, 'battle'); SFX.play('clash'); clashes = 0; await W(0.35); break;
-        case 'battleRound': if (clashes++ < 3) { BD.burst(e.region, 'clash'); if (clashes > 1) SFX.play('clash'); await W(0.18); } break;
-        case 'battleEnd': {
-          const B = (s.battles || []).find(b => b.id === e.battle) || s.lastBattle;
-          const won = e.result === 'att';
-          BD.flash(e.region, 1.0);
-          BD.floatText(e.region, won ? (s.houses[e.att] ? 'Victory' : 'Overrun') : e.result === 'retreat' ? 'Retreat' : 'Held', won ? '#ffe08a' : '#e8e1d4');
-          if (B && view && e.att !== view && B.defOwners && B.defOwners.includes(view)) toast({ icon: 'swords', title: (won ? 'Defeat at ' : 'Repulsed at ') + R.reg(e.region).name, text: hname(e.att) + (won ? ' broke your army.' : ' was thrown back.'), color: won ? '#a5262c' : '#2b7a4b', action: 'Report', onClick: () => openBattleReport(e.battle) });
-          await W(0.45); break;
-        }
-        case 'claim': BD.flash(e.region, 1.1); BD.burst(e.region, 'claim'); SFX.play('drum'); await W(0.25); break;
-        case 'city': BD.burst(e.region, 'city'); SFX.play('drum'); BD.floatText(e.region, 'City founded', '#ffe08a'); await W(0.3); break;
-        case 'invest': BD.burst(e.region, 'invest'); break;
-        case 'recruit': BD.burst(e.region, 'recruit'); break;
-        case 'sack': if (follow) BD.focusIfFar(e.region); BD.burst(e.region, 'sack'); SFX.play('fire'); BD.floatText(e.region, 'Sacked', '#ff8a6a', true); await W(0.6); break;
-        case 'revolt': if (follow) BD.focusIfFar(e.region); BD.burst(e.region, 'revolt'); BD.flash(e.region, 1.4); SFX.play('horn'); BD.floatText(e.region, 'Revolt!', '#ff6a5a', true); await W(0.7); break;
-        case 'invasion': {
-          const F = R.FACTIONS[e.faction];
-          if (GM.settings.follow) BD.focus(e.region, { dist: 620 });
-          SFX.play('horn'); BD.burst(e.region, 'invasion');
-          await banner(e.faction === 'huns' ? 'The Huns strike' : 'Invasion', (e.faction === 'huns' ? 'Noricum' : F.name + ' cross into ' + R.reg(e.region).name), F.color, 1.6 / sp);
-          break;
-        }
-        case 'horde': SFX.play('horn'); await banner('The Huns gather', 'They strike Noricum at the end of round ' + e.round, '#2b2321', 1.4 / sp); break;
-        case 'roundEnd': SFX.play('bell'); await banner('End of Round ' + e.round, 'The board acts', '#b0852c', 1.4 / sp); break;
-        case 'eliminated': SFX.play('fail'); await banner('House ' + s.houses[e.h].name + ' falls', s.houses[e.h].out === 'line' ? 'Its bloodline is extinct' : 'It holds no land', s.houses[e.h].color, 2 / sp); break;
-        case 'spy': if (s.houses[R.active(s)] && R.active(s) === view) BD.burst(e.region, 'spy'); break;
-        case 'withdraw': BD.burst(e.region, 'dust'); break;
-        case 'fealty': SFX.play('fanfare'); break;
-        case 'proposal': if (e.p.to === view && s.houses[view] && s.houses[view].ctrl === 'human') toast({ icon: 'scroll', title: 'An envoy arrives', text: R.describeProposal(s, e.p), color: '#2f5fc4', action: 'Answer', onClick: () => openDiplomacy() }); break;
-        case 'reply': if (e.p.from === view) toast({ icon: e.accept ? 'check' : 'close', title: 'House ' + s.houses[e.p.to].name + (e.accept ? ' accepts' : ' declines'), text: R.describeProposal(s, e.p), color: e.accept ? '#2b7a4b' : '#a5262c' }); break;
-      }
-    }
+    const view = viewer(), appr = {};
+    for (const e of fx) if (e.type === 'appr' && e.h === view) appr[e.why] = (appr[e.why] || 0) + e.v;
+    await root.IMP_SCENES.play(fx, opts);
     for (const k in appr) if (appr[k]) apprFloat(appr[k], k);
   };
 
@@ -1139,8 +1103,10 @@
     SFX.play('bell');
     setSel(null);
     BD.focus(h.capital, { dist: Math.min(Math.max(BD.camState().dist, 420), 760) });
-    if (GM.settings.speed > 0) banner('Your turn', 'House ' + h.name + ' · Round ' + s.round, h.color, 1.3);
-    if (R.pendingFor(s, hid).length) setTimeout(() => { if (!modal) openDiplomacy(); }, 900);
+    BD.ring(h.capital, h.color, { r1: 46, dur: 1.1 });
+    root.IMP_SCENES.herald({ title: 'Your turn', sub: 'House ' + h.name + (s.chars[h.caesar] ? ' · ' + s.chars[h.caesar].name : ''), color: h.color, crest: h.name[0], round: s.round, dur: 1.6 });
+    // envoys wait until the turn banner has played, so the window never covers it
+    if (R.pendingFor(s, hid).length) BD.wait(1.9).then(() => { if (!modal && S() === s && R.pendingFor(s, hid).length) openDiplomacy(); });
   };
 
   // ------------------------------------------------------------------ victory
@@ -1162,6 +1128,7 @@
       const speeds = [[0, 'Instant'], [2, 'Fast'], [1, 'Normal'], [0.6, 'Slow']];
       let html = '<div class="grid2"><div class="card"><h3>' + icon('gear') + 'Settings</h3><div class="ctx">CPU animation speed</div><div class="seg">' + speeds.map(([v, n]) => '<button data-sp="' + v + '" class="' + (st.speed === v ? 'on' : '') + '">' + n + '</button>').join('') + '</div>' +
         '<label class="row"><input type="checkbox" id="sFollow"' + (st.follow ? ' checked' : '') + '> Camera follows the action</label><label class="row"><input type="checkbox" id="sSound"' + (st.sound ? ' checked' : '') + '> Sound</label><label class="row"><input type="checkbox" id="sNews"' + (st.allNews ? ' checked' : '') + '> Show every house\'s family news</label>' +
+        '<div class="ctx">Graphics</div><div class="seg">' + [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']].map(([v, n]) => '<button data-gq="' + v + '" class="' + ((st.quality || 'auto') === v ? 'on' : '') + '" title="' + (v === 'auto' ? 'Glow and colour grading, dropped on slow devices' : v === 'high' ? 'Always glow and colour grading' : 'Plain rendering for slow devices') + '">' + n + '</button>').join('') + '</div>' +
         '<div class="row"><button class="btn" id="mHome">' + icon('home') + 'Reset camera</button></div></div>';
       html += '<div class="card"><h3>' + icon('save') + 'Save &amp; load</h3>' + (GM.mode === 'client' ? '<div class="ctx">The host keeps the save in online games.</div>' : '<div class="ctx">The game saves itself in this browser after every turn.</div><div class="row"><button class="btn" id="mSave">' + icon('save') + 'Save now</button><button class="btn" id="mExport">' + icon('copy') + 'Export</button><button class="btn" id="mImport">' + icon('arrow') + 'Import</button></div><div id="mIO"></div>') + '</div>';
       html += '<div class="card"><h3>' + icon('book') + 'Rules</h3><div class="ctx">The full rules, tables and the interpretations agreed for this edition.</div><button class="btn" id="mRules">' + icon('book') + 'Open the rules</button></div>';
@@ -1170,6 +1137,7 @@
       $('modalBody').innerHTML = html;
       const B = $('modalBody');
       B.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { st.speed = +b.dataset.sp; GM.saveSettings(); render(); });
+      B.querySelectorAll('[data-gq]').forEach(b => b.onclick = () => { st.quality = b.dataset.gq; BD.setQuality(st.quality); GM.saveSettings(); render(); });
       B.querySelector('#sFollow').onchange = e => { st.follow = e.target.checked; GM.saveSettings(); };
       B.querySelector('#sSound').onchange = e => { st.sound = e.target.checked; GM.saveSettings(); };
       B.querySelector('#sNews').onchange = e => { st.allNews = e.target.checked; GM.saveSettings(); };

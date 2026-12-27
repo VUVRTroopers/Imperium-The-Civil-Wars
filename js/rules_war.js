@@ -131,7 +131,7 @@
       return { ok: true };
     }
     log(S, hid, 'boot', us.length + ' unit(s) ' + verb + ' from ' + reg(from).name + ' to ' + reg(to).name + '.', { minor: true });
-    if (o.kind === 'claim' || o.kind === 'capture') conquest(S, hid, to, []);
+    if (o.kind === 'claim' || o.kind === 'capture') conquest(S, hid, to, [], prevStep);
     for (const u of us) delete u.fromSea;
     return { ok: true };
   };
@@ -172,9 +172,9 @@
     };
     for (const id of B.attUnits.concat(B.defUnits)) { const u = S.units[id]; B.roster[id] = { type: u.type, owner: u.owner }; }
     // truces are broken by attacking
-    for (const o of B.defOwners) if (truce(S, att, o)) { delete S.truces[tkey(att, o)]; log(S, att, 'scroll', 'House ' + H(S, att).name + ' breaks its truce with ' + H(S, o).name + '.', { big: true }); }
+    for (const o of B.defOwners) if (truce(S, att, o)) { delete S.truces[tkey(att, o)]; log(S, att, 'scroll', 'House ' + H(S, att).name + ' breaks its truce with ' + H(S, o).name + '.', { big: true }); fx(S, { type: 'truceBroken', a: att, b: o }); }
     S.battle = B;
-    fx(S, { type: 'battleStart', region: rid, att, naval });
+    fx(S, { type: 'battleStart', region: rid, att, naval, battle: B.id, origin: B.origin });
     if (!B.defUnits.length) { finish(S); return B; }
     const isAI = !H(S, att) || H(S, att).ctrl !== 'human';
     if (opt.auto || isAI) { B.auto = true; R.resolveAuto(S); }
@@ -249,7 +249,7 @@
         killUnit(S, v);
       }
     }
-    fx(S, { type: 'battleRound', region: B.region, n: B.rounds.length });
+    fx(S, { type: 'battleRound', region: B.region, n: B.rounds.length, battle: B.id });
     const A2 = aliveIds(S, B.attUnits), D2 = aliveIds(S, B.defUnits);
     if (!A2.length || !D2.length) finish(S);
   };
@@ -308,7 +308,7 @@
     for (const id of A) { const u = S.units[id]; if (u) { delete u.fromSea; } }
     if (B.result === 'att') {
       if (!B.naval) {
-        if (H(S, B.att)) conquest(S, B.att, B.region, B.defOwners);
+        if (H(S, B.att)) conquest(S, B.att, B.region, B.defOwners, B.origin);
         else R.raidSack(S, B.att, B.region);
       }
     } else if (B.result === 'def' && B.amphib) { /* drowned/defeated */ }
@@ -323,9 +323,9 @@
     addAppr(S, hid, rebelHeld ? 30 : 20, 'Sack');
     if (prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped) addAppr(S, prevOwner, -20, 'City sacked');
     log(S, hid, 'fire', 'House ' + h.name + ' sacks ' + reg(rid).name + ': +' + loot + ' denarii loot, output ' + before + ' → ' + c.size + ', approval +' + (rebelHeld ? 30 : 20) + (prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped ? '; House ' + H(S, prevOwner).name + ' −20' : '') + '.', { big: true, region: rid });
-    fx(S, { type: 'sack', region: rid });
+    fx(S, { type: 'sack', region: rid, by: hid, before, after: c.size, loot, prev: prevOwner || null });
   }
-  function conquest(S, hid, rid, beaten) {
+  function conquest(S, hid, rid, beaten, from) { // from: where the conqueror came from (for the board's animation only)
     const st = S.regions[rid];
     if (rid === 'noricum') return;
     const h = H(S, hid);
@@ -347,7 +347,7 @@
         card(S, prev, { icon: 'fire', title: reg(rid).name + ' is lost', text: 'House ' + h.name + ' has taken and sacked ' + reg(rid).name + '.', kind: 'war', region: rid });
       }
     } else log(S, hid, 'flag', 'House ' + h.name + ' claims ' + reg(rid).name + (prev && H(S, prev) ? ' from House ' + H(S, prev).name : '') + '.', { region: rid });
-    fx(S, { type: 'claim', region: rid, h: hid });
+    fx(S, { type: 'claim', region: rid, h: hid, prev: prev || null, from: from || null });
     R.checkElimination(S);
   }
   R.conquest = conquest;
@@ -386,14 +386,14 @@
     if (c.mission === 'turn') { r1b = d100(S); ok = ok && r1b < L.ok; }
     const r2 = d100(S); const caught = !(r2 < L.safe);
     u.acted = true;
-    let victimHouse = null, ownChar = false, text = '';
+    let victimHouse = null, ownChar = false, text = '', tname = null; // tname: presentation only (who was struck)
     const lvName = 'level ' + u.lvl + ' Sicarius';
     const rollTxt = ' [success <' + L.ok + ': ' + r1 + (r1b !== null ? ' & ' + r1b : '') + '; evade <' + L.safe + ': ' + r2 + ']';
     switch (c.mission) {
       case 'assassinate': {
         const ch = S.chars[c.char];
         if (!ch || !ch.alive || ch.house !== c.target || ch.role === 'watch') return { ok: false, err: 'Pick a family member.' };
-        victimHouse = ch.house; ownChar = ch.house === hid;
+        victimHouse = ch.house; ownChar = ch.house === hid; tname = ch.name;
         if (ok) {
           const pg = unitsOf(S, ch.house, x => x.type === 'PG').length > 0;
           const isC = ch.role === 'caesar';
@@ -403,7 +403,7 @@
             const pen = isC ? -20 : (ch.role === 'heir' ? -10 : 0);
             if (pen) { const adj = pg ? Math.round(pen * 0.8) : pen; addAppr(S, ch.house, adj, 'Assassination'); text += ' House ' + H(S, ch.house).name + ' approval ' + adj + (pg ? ' (Praetorians soften it)' : '') + '.'; }
           }
-          if (isC) { card(S, ch.house, { icon: 'dagger', title: ch.name + ' assassinated', text: 'Caesar has been murdered by a Sicarius' + (ownChar ? ' of his own house' : '') + '.', kind: 'death' }); log(S, hid, 'dagger', text + rollTxt, { big: true }); R.succession(S, ch.house, ch, 'assassinated'); text = null; }
+          if (isC) { card(S, ch.house, { icon: 'dagger', title: ch.name + ' assassinated', text: 'Caesar has been murdered by a Sicarius' + (ownChar ? ' of his own house' : '') + '.', kind: 'death' }); log(S, hid, 'dagger', text + rollTxt, { big: true }); fx(S, { type: 'death', h: ch.house, name: ch.name, cause: 'assassinated' }); R.succession(S, ch.house, ch, 'assassinated'); text = null; }
           else { ch.alive = false; ch.role = 'gone'; ch.died = S.round; if (ch.spouse && S.chars[ch.spouse]) S.chars[ch.spouse].spouse = null; ch.spouse = null; }
         } else text = 'A Sicarius fails to reach ' + ch.name + ' of House ' + H(S, ch.house).name + '.';
         break;
@@ -467,7 +467,7 @@
     else if (S.units[u.id]) fate = ' He escapes.';
     if (text !== null) log(S, hid, 'dagger', text + fate + rollTxt, { big: ok, spy: true });
     else if (fate) log(S, hid, 'dagger', fate.trim() + rollTxt, { spy: true });
-    fx(S, { type: 'spy', ok, caught, region: u.loc, mission: c.mission });
+    fx(S, { type: 'spy', ok, caught, region: u.loc, mission: c.mission, h: hid, victim: victimHouse || null, tname });
     if (c.mission === 'turncoat' && ok) {
       const mine = unitsAt(S, loc0, x => x.owner === hid && onLand(x) && !isSpy(x));
       const foesLeft = unitsAt(S, loc0, x => onLand(x) && !isSpy(x) && x.owner === c.target);
