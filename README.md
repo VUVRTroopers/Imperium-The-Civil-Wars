@@ -11,6 +11,8 @@ A browser version of the Roman grand-strategy board game. Open `index.html` in a
   - When it ends, the match is yours to finish. You can skip a step or end the tutorial at any time.
   - A tutorial in progress never overwrites your saved game.
 - **Setup screen.** Each of the eight houses can be set to *Off*, *Human*, or CPU *Easy* / *Normal* / *Hard*. Pick a religion for each house; for CPUs, the dice button lets them choose their own.
+- **Marriages and CPUs.** Easy and Normal CPU houses are generous to human suitors: they accept most proposals (95% and 90%), and sometimes part even with their only heir (60% and 35%), which can leave their own line without a successor. Hard houses weigh each proposal and never give away their only heir. Every CPU house with a daughter to spare offers her first to a house whose Caesar is unmarried.
+- **Keeping your line alive.** A Caesar is safe for two turns, then may die each turn (10%, 20%, 35%, 50%, then 75%), and when Caesar dies, unmarried brothers and sisters of the heir leave the court. The Dynasty button and the Marry chip in the bottom bar turn red when your house hangs on one unmarried Caesar who may die next turn, and a warning appears when your first heir should marry before Caesar dies. *Ask every house* in the Dynasty panel proposes to every CPU house that has a match, likeliest first, until one says yes.
 - **Houses set to Off** are skipped, as the "smaller parties" rules describe:
   - Their capital holds 1 Cataphract and 3 Limitanei.
   - They send a Limitanei to the Imperial Watch every round.
@@ -72,7 +74,7 @@ Below the buttons a line shows the graphics card in use, the drawing size and th
 - **Fealty** can only be left by swearing it to someone else.
 - **Invaders** (Huns, Franks, Goths, Picts, Persians) march on the richest city they can reach and sack the first city worth plundering on the way (output halved, owner −20 approval). Then they go home with the plunder. The owner keeps the territory. This is our reading of the manual's "attack the richest holdings they can find"; it replaced an earlier reading in which raiders moved on to the next city, which let hordes pile up and swamp every house. A ruined city (output 1) holds nothing worth taking and is not raided; a band that finds nothing to plunder withdraws after two rounds.
 - **Retaking your own revolted city** counts as a sack: you get loot, its output is halved, and you gain +30 approval.
-- **Women who rule or will rule** can take a husband into their own house. The manual's marriage alliance has one house give a daughter as a bride. In addition, a woman who is Caesar (an Empress), or the daughter first in line to the throne, may marry an unmarried son of another house; he joins her house and their children are hers. It is a normal marriage alliance: +3 approval to each house, and they may not attack each other while the couple lives. Other daughters are still given away as brides. A CPU house will not send away its only heir, son or daughter.
+- **Women who rule or will rule** can take a husband into their own house. The manual's marriage alliance has one house give a daughter as a bride. In addition, a woman who is Caesar (an Empress), or the daughter first in line to the throne, may marry an unmarried son of another house; he joins her house and their children are hers. It is a normal marriage alliance: +3 approval to each house, and they may not attack each other while the couple lives. Other daughters are still given away as brides.
 
 ## Files
 

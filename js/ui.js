@@ -261,9 +261,11 @@
     // nav badges
     const pend = R.pendingFor(s, hid).length;
     setBadge('bDip', pend, true);
-    const unmarried = c && c.alive && !c.spouse;
-    setBadge('bDyn', unmarried ? '!' : 0, true);
-    $('bDyn').classList.toggle('warn', !!(unmarried && mine));
+    const unmarried = c && c.alive && !c.spouse, dz = lineDanger(hid);
+    setBadge('bDyn', unmarried || dz ? '!' : 0, true);
+    $('bDyn').classList.toggle('warn', !!((unmarried || dz) && mine));
+    $('bDyn').classList.toggle('danger', !!(dz && dz.level > 1 && mine));
+    $('bDyn').dataset.tip = dz ? dz.title + (dz.risk ? ' · ' + dz.risk + '% death risk next turn' : '') : 'Dynasty';
     const hordeSoon = s.horde.length && s.horde.some(x => x.arrive === s.round);
     setBadge('bWatch', hordeSoon ? '!' : 0, true);
     $('bWatch').classList.toggle('warn', !!hordeSoon);
@@ -323,7 +325,8 @@
       { k: 'spy', i: 'dagger', l: 'Sicarii', n: readySpies().length, f: () => { const u = cycleList('spy', readySpies()); if (u) { setSel(u.loc, [u.id]); BD.focus(u.loc); } }, tip: 'Sicarii ready for a mission' },
       { k: 'dip', i: 'scroll', l: 'Envoys', n: pend, f: () => openDiplomacy(), alert: true, tip: 'Offers awaiting your answer' }
     ];
-    if (c && !c.spouse) items.push({ k: 'wed', i: 'ring', l: 'Marry', n: 1, f: () => openDynasty(), alert: true, tip: 'Caesar is unmarried: no heirs will be born' });
+    const dz = lineDanger(active());
+    if ((c && !c.spouse) || dz) items.push({ k: 'wed', i: dz && dz.level > 1 ? 'skull' : 'ring', l: 'Marry', n: dz && dz.risk ? dz.risk + '%' : 1, f: () => openDynasty(), alert: true, tip: dz ? dz.title + (dz.risk ? ': ' + dz.risk + '% chance Caesar dies next turn' : '') : 'Caesar is unmarried: no heirs will be born' });
     rb.innerHTML = items.map(it => '<button class="ri' + (it.n ? '' : ' zero') + (it.alert && it.n ? ' alert' : '') + '" data-k="' + it.k + '" data-tip="' + esc(it.tip) + '">' + icon(it.i) + '<small>' + it.l + '</small>' + (it.n ? '<span class="ct">' + it.n + '</span>' : '') + '</button>').join('') +
       '<button id="endTurn">' + icon('hourglass') + 'End turn</button>';
     rb.querySelectorAll('.ri').forEach(b => {
@@ -703,6 +706,50 @@
 
   // ------------------------------------------------------------------ dynasty
   function succOrder(hid) { return R.succLine(S(), hid); }
+  // Is the house one death from ending? level 2: an unmarried Caesar with no heir who may die next turn;
+  // level 1: no heir yet (still safe), or an unmarried first heir who would rule alone (unmarried siblings leave the court)
+  function lineDanger(hid) {
+    const s = S(), h = s.houses[hid], c = h && s.chars[h.caesar]; if (!c || !c.alive) return null;
+    const risk = R.deathThreshold((c.reign || 0) + 1), heirs = R.succLine(s, hid);
+    if (!heirs.length && !c.spouse) return risk
+      ? { level: 2, risk, who: c, title: 'Your line hangs on ' + c.name, text: c.name + ' has no heir and a ' + risk + '% chance of dying next turn. If that happens, House ' + h.name + ' falls. Marry now: ask every house, or marry a commoner (−20 approval).' }
+      : { level: 1, risk, who: c, title: 'No heir yet', text: c.name + ' is safe next turn, but from the third turn of a reign a Caesar may die each turn. Marry soon so heirs are born.' };
+    const h1 = heirs[0];
+    if (risk >= 10 && h1 && !h1.spouse && R.canMarry(h1)) return { level: 1, risk, who: h1, title: 'Marry ' + h1.name + ' before Caesar dies', text: 'If ' + c.name + ' dies (' + risk + '% next turn), ' + h1.name + ' takes the throne and unmarried brothers and sisters leave the court. Married now, ' + h1.name + '\'s children are born the day of the succession.' };
+    return null;
+  }
+  U.lineDanger = lineDanger;
+  // every match one character could make with the CPU houses, best odds first (CPUs answer at once)
+  function matchesFor(cid) {
+    const s = S(), ch = s.chars[cid], hid = ch.house, out = [];
+    const last = x => !R.charsOf(s, x.house, y => y.role === 'heir' && y !== x).length;
+    for (const k of s.order) {
+      const t = s.houses[k]; if (k === hid || !t.alive || t.ctrl === 'human') continue;
+      let list = [];
+      if (ch.gender === 'm') list = R.charsOf(s, k, x => R.canGive(x)).map(b => ({ bride: b, groom: ch, mover: b }));
+      else {
+        if (R.canHost(s, ch)) list = R.charsOf(s, k, R.canJoin).map(g => ({ bride: ch, groom: g, mover: g, home: 'bride' }));
+        if (R.canGive(ch)) list = list.concat(R.charsOf(s, k, x => x.gender === 'm' && R.canMarry(x)).map(g => ({ bride: ch, groom: g, mover: ch })));
+      }
+      for (const m of list) {
+        m.to = k; m.odds = m.mover.house === hid ? 1 : last(m.mover) ? (AI.warmth(t.ctrl) ? AI.warmth(t.ctrl).only : 0) : (AI.warmth(t.ctrl) ? AI.warmth(t.ctrl).yes : 0.7);
+        m.rank = R.rank(m.mover.type);
+      }
+      list = list.filter(m => m.odds > 0).sort((a, b) => b.odds - a.odds || b.rank - a.rank);
+      if (list.length) out.push(list[0]);
+    }
+    return out.sort((a, b) => b.odds - a.odds || b.rank - a.rank);
+  }
+  async function askAll(cid) {
+    const list = matchesFor(cid), hid = S().chars[cid].house;
+    if (!list.length) { toast({ icon: 'ring', title: 'No match to ask for', text: 'No CPU house has an unmarried partner for ' + S().chars[cid].name + ' that it would give. Marry a commoner, or ask a human house through Diplomacy.' }); return; }
+    for (const m of list) {
+      const cmd = { type: 'propose', house: hid, to: m.to, kind: 'marriage', bride: m.bride.id, groom: m.groom.id }; if (m.home) cmd.home = 'bride';
+      const r = await GM.act(cmd);
+      if (r && r.ok && S().chars[cid].spouse) return;
+    }
+    if (!S().chars[cid].spouse) toast({ icon: 'ring', color: '#a5262c', title: 'Every house said no', text: 'Try again next turn, when children may have been born, or marry a commoner (−20 approval).' });
+  }
   function personCard(c, actions) {
     const ti = R.TYPE_INFO[c.type];
     const role = c.role === 'caesar' ? 'Caesar' : c.role === 'spouse' ? (c.gender === 'f' ? 'Wife' : 'Husband') + (c.origin && c.origin !== c.house && S().houses[c.origin] ? ' · of House ' + S().houses[c.origin].name : c.origin === 'commoner' ? ' · commoner' : '') : c.role === 'watch' ? 'Imperial Watch' : (c.gender === 'f' ? 'Daughter' : 'Son');
@@ -720,10 +767,13 @@
         html += '<div class="card type-' + c.type + '" style="flex-direction:row;gap:16px;align-items:center;flex-wrap:wrap">' + medal(c.type) +
           '<div style="flex:1;min-width:200px"><h3 style="font-size:22px">' + esc(c.name) + '</h3><div class="ctx">' + (c.gender === 'f' ? 'Empress' : 'Caesar') + ' of House ' + esc(h.name) + ' · reign turn ' + c.reign + '</div><span class="tchip">' + ti.name + '</span></div>' +
           '<dl class="kv"><dt>Income</dt><dd>' + sign(ti.pct) + '%</dd><dt>Free upkeep</dt><dd>+' + ti.maint + '</dd><dt>Death risk next turn</dt><dd style="color:' + (risk >= 35 ? '#a5262c' : 'inherit') + '">' + risk + '%</dd></dl></div>';
+        const dz = lineDanger(hid);
+        if (dz) html += '<div class="card" style="margin-top:12px;border-color:' + (dz.level > 1 ? '#a5262c' : '#d79a3a') + ';background:' + (dz.level > 1 ? '#fbe9e6' : '#fdf3e2') + '"><h3 style="color:' + (dz.level > 1 ? '#a5262c' : '#8a5a12') + '">' + icon('skull') + esc(dz.title) + '</h3><div class="ctx">' + esc(dz.text) + '</div>' +
+          (mine && dz.who.role === 'heir' ? '<div class="acts"><button class="btn pri" data-a="askall" data-c="' + dz.who.id + '">' + icon('ring') + 'Ask every house for ' + esc(dz.who.name) + '</button></div>' : '') + '</div>';
         if (c.spouse && s.chars[c.spouse]) html += '<h4 style="margin:14px 0 6px" class="sec">Spouse</h4>' + personCard(s.chars[c.spouse]);
         else {
           html += '<div class="card" style="margin-top:12px;border-color:#e3aaa3"><h3>' + icon('ring') + (c.gender === 'f' ? 'The Empress is unmarried' : 'Caesar is unmarried') + '</h3><div class="ctx">' + (c.gender === 'f' ? 'No children can be born until she marries. An unmarried son of another house can join her house in a marriage alliance, which binds the two houses in peace (+3 approval each); marrying a commoner costs −20 approval.' : 'No children can be born until Caesar marries. A marriage alliance binds two houses in peace (+3 approval each); marrying a commoner costs −20 approval.') + '</div>' +
-            (mine ? '<div class="acts"><button class="btn pri" data-a="seek">' + icon('scroll') + (c.gender === 'f' ? 'Seek a husband from a house' : 'Seek a bride from a house') + '</button><button class="btn" data-a="commoner" data-c="' + c.id + '">' + icon('ring') + 'Marry a commoner <small>−20</small></button></div>' : '') + '</div>';
+            (mine ? '<div class="acts"><button class="btn pri" data-a="askall" data-c="' + c.id + '" title="Propose to every CPU house that has a match, likeliest first, until one says yes">' + icon('ring') + 'Ask every house</button><button class="btn" data-a="seek">' + icon('scroll') + (c.gender === 'f' ? 'Choose a husband' : 'Choose a bride') + '</button><button class="btn" data-a="commoner" data-c="' + c.id + '">' + icon('ring') + 'Marry a commoner <small>−20</small></button></div>' : '') + '</div>';
         }
       }
       const order = succOrder(hid);
@@ -735,6 +785,7 @@
         if (mine) {
           if (R.canMarry(x)) a += '<button class="btn" data-a="commoner" data-c="' + x.id + '">' + icon('ring') + 'Commoner <small>−20</small></button>';
           if (R.canGive(x) || (x.gender === 'm' && !x.spouse)) a += '<button class="btn" data-a="offer" data-c="' + x.id + '">' + icon('scroll') + 'Alliance</button>';
+          if (!x.spouse && R.canMarry(x) && i === 0) a += '<button class="btn" data-a="askall" data-c="' + x.id + '" title="Propose to every CPU house that has a match, likeliest first">' + icon('ring') + 'Ask all</button>';
           if (!x.spouse) a += '<button class="btn" data-a="watch" data-c="' + x.id + '">' + icon('tower') + 'To the Watch</button>';
           if (h.religion === 'baal') a += '<button class="btn danger" data-a="sacrifice" data-c="' + x.id + '">' + icon('fire') + 'Sacrifice</button>';
         }
@@ -761,6 +812,7 @@
       B.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
         const a = b.dataset.a, cid = b.dataset.c;
         if (a === 'seek' || a === 'offer') { openDiplomacy({ marry: cid || (c && c.id) }); return; }
+        if (a === 'askall') { b.disabled = true; await askAll(cid); if (modal && modal.kind === 'dynasty') openDynasty(); return; }
         if (a === 'commoner') { if (await confirmBox('Marry a commoner', 'The people resent it: approval −20. Children are born at once if this is Caesar.', 'Marry', 'ring')) { const r = await act({ type: 'marryCommoner', house: hid, char: cid }); if (r.ok) SFX.play('bell'); } openDynasty(); return; }
         if (a === 'watch') { if (await confirmBox('Join the Imperial Watch', 'This heir leaves the succession for good and brings a unit of Cataphracts to Noricum.', 'Send', 'tower')) await act({ type: 'watch', house: hid, char: cid }); openDynasty(); return; }
         if (a === 'sacrifice') { if (await confirmBox('Sacrifice to Baal-Hammon', 'The child dies; a War Elephant joins you. Approval −5.', 'Sacrifice', 'fire')) { const r = await act({ type: 'sacrifice', house: hid, char: cid }); if (r.ok) SFX.play('fire'); } openDynasty(); return; }
@@ -888,7 +940,7 @@
         const who = (c, tag) => esc(c.name) + ' (' + (c.role === 'caesar' ? (c.gender === 'f' ? 'Empress · ' : 'Caesar · ') : '') + typeName(c.type) + (tag ? ' · only heir' : '') + ')';
         if (!pairs.length) f += '<span class="ctx">' + (anyBride ? 'No possible match: a daughter weds an unmarried son or Caesar, or an Empress or a daughter first in line takes an unmarried son into her house.' : 'No house has an unmarried daughter yet. Children are born once a Caesar marries, so until then the only match is a commoner (Dynasty panel, −20 approval).') + '</span>';
         else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + (p[2] ? '>b' : '') + '">' + (p[2] ? who(p[1], !sure(p)) + ' joins ' + who(p[0], false) + '\'s house' : who(p[0], !sure(p)) + ' weds ' + who(p[1], false)) + '</option>').join('') + '</select>' +
-          (pairs.some(p => !sure(p)) && s.houses[to].ctrl !== 'human' ? '<div class="ctx">A CPU house will not give away its only heir.</div>' : '');
+          (pairs.some(p => !sure(p)) && s.houses[to].ctrl !== 'human' ? '<div class="ctx">' + (AI.warmth(s.houses[to].ctrl) ? 'A ' + s.houses[to].ctrl[0].toUpperCase() + s.houses[to].ctrl.slice(1) + ' CPU house seldom gives away its only heir, but may.' : 'A Hard CPU house will not give away its only heir.') + '</div>' : '');
         if (pairs.length) f += '<button class="btn pri" data-send>' + icon('ring') + 'Propose</button>';
       } else if (k === 'tribute') {
         const g = s.houses[to];
@@ -1115,7 +1167,10 @@
     root.IMP_SCENES.herald({ title: 'Your turn', sub: 'House ' + h.name + (s.chars[h.caesar] ? ' · ' + s.chars[h.caesar].name : ''), color: h.color, crest: h.name[0], round: s.round, dur: 1.6 });
     // envoys wait until the turn banner has played, so the window never covers it
     if (R.pendingFor(s, hid).length) BD.wait(1.9).then(() => { if (!modal && S() === s && R.pendingFor(s, hid).length) openDiplomacy(); });
+    const dz = lineDanger(hid), key = dz && dz.who.id + ':' + dz.level;
+    if (dz && (dz.level > 1 || !warned.has(key))) { warned.add(key); BD.wait(2.1).then(() => toast({ icon: 'skull', color: dz.level > 1 ? '#a5262c' : '#b0741c', title: dz.title, text: dz.text, action: 'Dynasty', onClick: () => openDynasty(), ms: dz.level > 1 ? 12000 : 8000 })); }
   };
+  const warned = new Set();
 
   // ------------------------------------------------------------------ victory
   U.victory = function () {

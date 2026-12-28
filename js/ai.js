@@ -148,8 +148,10 @@
     if (!m.done.offerBride && S.round >= 2) {
       m.done.offerBride = true;
       const dau = charsOf(S, hid, x => R.canGive(x) && canSpare(S, hid, x));
-      if (dau.length && rand() < 0.6) {
-        const cands = S.order.filter(k => k !== hid && H(S, k).alive && !R.marriedAllies(S, hid, k)).map(k => ({ k, p: power(S, k), groom: charsOf(S, k, x => x.gender === 'm' && !x.spouse && (x.role === 'caesar' || x.role === 'heir'))[0] })).filter(x => x.groom).sort((a, b) => b.p - a.p);
+      // an unmarried Caesar comes first, the human player's included: his house needs the match most
+      const need = k => { const c2 = S.chars[H(S, k).caesar]; return c2 && c2.alive && c2.gender === 'm' && !c2.spouse ? 1 : 0; };
+      const cands = S.order.filter(k => k !== hid && H(S, k).alive && !R.marriedAllies(S, hid, k)).map(k => ({ k, p: power(S, k), n: need(k), groom: charsOf(S, k, x => x.gender === 'm' && !x.spouse && (x.role === 'caesar' || x.role === 'heir')).sort((a, b) => (b.role === 'caesar') - (a.role === 'caesar'))[0] })).filter(x => x.groom).sort((a, b) => b.n - a.n || b.p - a.p);
+      if (dau.length && rand() < (cands.length && cands[0].n ? 0.85 : 0.6)) {
         if (cands.length) return { type: 'propose', to: cands[0].k, kind: 'marriage', bride: dau[0].id, groom: cands[0].groom.id };
       }
     }
@@ -566,6 +568,8 @@
   const givenIn = (S, p) => S.chars[p.home === 'bride' ? p.groom : p.bride]; // who leaves home: the bride, or a groom joining her house
   // why a refusal was certain (shown to the proposer); null when it was a judgement call
   AI.whyNot = (S, hid, p) => p.kind === 'marriage' && lastHeir(S, hid, givenIn(S, p)) ? 'onlyHeir' : null;
+  const WARM = { easy: { yes: 0.95, only: 0.6 }, normal: { yes: 0.9, only: 0.35 } };
+  AI.warmth = ctrl => WARM[ctrl] || null;
   AI.respond = function (S, hid, p) {
     const d = D(S, hid);
     const me = power(S, hid), them = power(S, p.from);
@@ -574,7 +578,10 @@
       case 'marriage': {
         const given = givenIn(S, p);
         if (given && given.house === p.from) return true; // they give us a bride, or a husband for our Empress or heiress
-        if (lastHeir(S, hid, given)) return false; // our only heir: giving them away could end the line (daughters inherit too)
+        // Easy and Normal houses are generous to human suitors: they usually say yes, and sometimes part even with their only heir
+        const warm = H(S, p.from) && H(S, p.from).ctrl === 'human' ? WARM[h.ctrl] : null;
+        if (lastHeir(S, hid, given)) return warm ? rand() < warm.only : false; // our only heir: giving them away could end the line
+        if (warm) return rand() < warm.yes;
         return them > me * 0.8 || rand() < 0.65;
       }
       case 'truce': { const m = M(S, hid); if (m.war && m.war[p.from]) return false; return them > me * 0.7 || rand() < 0.6; }
