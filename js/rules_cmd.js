@@ -133,7 +133,11 @@
   function describe(S, p) {
     const a = 'House ' + H(S, p.from).name, b = 'House ' + H(S, p.to).name;
     switch (p.kind) {
-      case 'marriage': return a + ' proposes a marriage to ' + b + ': ' + (p.home === 'bride' ? S.chars[p.groom].name + ' to wed ' + S.chars[p.bride].name + ' and join her house' : S.chars[p.bride].name + ' to wed ' + S.chars[p.groom].name);
+      case 'marriage': {
+        const who = c => c ? c.name + ' (' + (R.TYPE_INFO[c.type] ? R.TYPE_INFO[c.type].name : c.type) + ', House ' + H(S, c.house).name + ')' : '?';
+        const br = S.chars[p.bride], gr = S.chars[p.groom];
+        return a + ' proposes a marriage to ' + b + ': ' + (p.home === 'bride' ? who(gr) + ' to wed ' + who(br) + ' and join her house' : who(br) + ' to wed ' + who(gr) + ' and join his house');
+      }
       case 'truce': return a + ' offers ' + b + ' a truce';
       case 'loan': return a + ' asks ' + b + ' for ' + p.amount + ' denarii';
       case 'fealtyOffer': return a + ' offers to swear fealty to ' + b + (p.amount ? ' if paid ' + p.amount + ' denarii' : '');
@@ -224,6 +228,7 @@
       case 'disband': return disband(S, hid, cmd.units || []);
       case 'move': return R.move(S, hid, cmd.units || [], cmd.to);
       case 'attackHere': return R.attackHere(S, hid, cmd.units || [], cmd.region, cmd.target);
+      case 'seizeHere': return R.seizeHere(S, hid, cmd.units || [], cmd.region);
       case 'spy': return R.spy(S, hid, cmd);
       case 'marryCommoner': return marryCommoner(S, hid, cmd.char);
       case 'watch': return sendToWatch(S, hid, cmd.char);

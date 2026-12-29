@@ -76,6 +76,7 @@
       ['insane', 'insane', 'lazy competent revered legendary']];
     t.forEach(([a, b, f]) => { PARENT_RULES[[a, b].sort().join('|')] = f ? f.split(' ') : []; });
   })();
+  R.childForbid = (a, b) => (a && b && PARENT_RULES[[a, b].sort().join('|')]) || []; // child types a couple can never have
   const TAXES = {
     crippling: { name: 'Crippling', d: 6, appr: -15 }, high: { name: 'High', d: 3, appr: -7 }, normal: { name: 'Normal', d: 0, appr: 0 },
     low: { name: 'Low', d: -3, appr: 7 }, token: { name: 'Token', d: -6, appr: 15 }

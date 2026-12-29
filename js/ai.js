@@ -53,8 +53,8 @@
           for (let k = 0; k < A.length; k++) { const x = A[(i + k) % A.length]; if (!dead.has(x)) { a = x; break; } }
           for (let k = 0; k < Dd.length; k++) { const x = Dd[(i + k) % Dd.length]; if (!dead.has(x)) { d = x; break; } }
           if (!a || !d) break;
-          const [pa, pdb] = atk(a, d), [pd, pab] = atk(d, a);
-          const hitAD = () => rand() < pa && !(rand() < pdb), hitDA = () => rand() < pd && !(rand() < pab);
+          const [pa, pd] = atk(a, d); // the attacker rolls its Attack in every roll, the defender its Defence
+          const hitAD = () => rand() < pa && !(rand() < pd), hitDA = () => rand() < pd && !(rand() < pa);
           if (hitAD()) { dead.add(d); if (hitDA()) dead.add(a); }
           else if (hitDA()) { dead.add(a); if (hitAD()) dead.add(d); }
         }

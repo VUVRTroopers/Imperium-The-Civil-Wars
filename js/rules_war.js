@@ -158,6 +158,30 @@
     return { ok: true };
   };
 
+  // ------------------------------------------------------------------ take in place
+  // An army standing in another house's territory that nobody defends (it marched in under a truce, say) may take it
+  // where it stands, as if it had just marched in: the land changes hands and a city there is sacked.
+  R.seizeHereUnits = function (S, hid, rid) {
+    const st = S.regions[rid];
+    if (S.phase !== 'play' || S.battle || S.round === 1 || reg(rid).type !== 'land' || rid === 'noricum' || !st || st.owner === hid) return [];
+    if (st.owner && (!H(S, st.owner) || !mayAttack(S, hid, st.owner))) return [];
+    if (st.owner && unitsAt(S, rid, u => u.owner === st.owner && combat(u) && onLand(u)).length) return []; // its army is here: attack it instead
+    if (hostileHere(S, hid, rid, false).length) return [];
+    return unitsAt(S, rid, u => u.owner === hid && combat(u) && onLand(u) && !u.watch && !u.garrison && u.mv > 0 && u.mv >= (UNITS[u.type].mv || 0)).map(u => u.id);
+  };
+  R.seizeHere = function (S, hid, ids, rid) {
+    const st = S.regions[rid], o = st && st.owner;
+    if (o === hid) return { ok: false, err: 'This territory is already yours.' };
+    if (o && H(S, o) && !mayAttack(S, hid, o)) return { ok: false, err: 'You may not take land from House ' + H(S, o).name + ': a marriage alliance or an oath of fealty binds you.' };
+    const ok = R.seizeHereUnits(S, hid, rid);
+    const use = (ids && ids.length ? ids : ok).filter(id => ok.includes(id));
+    if (!use.length) return { ok: false, err: 'No unit here can take the territory: only units that have not moved this turn may, and no army may stand in their way.' };
+    if (o && truce(S, hid, o)) { delete S.truces[tkey(hid, o)]; log(S, hid, 'scroll', 'House ' + H(S, hid).name + ' breaks its truce with ' + H(S, o).name + '.', { big: true }); fx(S, { type: 'truceBroken', a: hid, b: o }); }
+    for (const id of use) { S.units[id].mv = 0; S.units[id].origin = rid; }
+    conquest(S, hid, rid, [], rid);
+    return { ok: true };
+  };
+
   // ------------------------------------------------------------------ battle
   function atkOf(S, u, foe) {
     let a = UNITS[u.type].atk;
@@ -204,22 +228,25 @@
   };
 
   function aliveIds(S, list) { return list.filter(id => S.units[id]); }
-  function strike(S, a, d) { // returns {hit, block, kill, rolls}
-    const need = atkOf(S, a, d), r1 = d100(S), hit = r1 <= need;
-    let r2 = 0, needB = defOf(S, d, a), block = false;
+  // Each side rolls against one stat in every roll it makes: the attacking side against Attack, the side
+  // defending the territory against Defence, whether striking, blocking, striking back or counter-striking.
+  function strike(S, s, t, sAtt) { // s strikes t; sAtt: s is on the attacking side. Returns {hit, block, kill, rolls}
+    const need = sAtt ? atkOf(S, s, t) : defOf(S, s, t), r1 = d100(S), hit = r1 <= need;
+    const a = s, d = t;
+    let r2 = 0, needB = sAtt ? defOf(S, t, s) : atkOf(S, t, s), block = false;
     if (hit) { r2 = d100(S); block = r2 <= needB; }
     return { a: a.id, d: d.id, r1, need, r2, needB, hit, block, kill: hit && !block };
   }
   function duel(S, a, d) {
     const ev = [];
-    const s1 = strike(S, a, d); ev.push(s1);
+    const s1 = strike(S, a, d, true); ev.push(s1);
     let deadA = false, deadD = false;
     if (s1.kill) {
       deadD = true;
-      const c = strike(S, d, a); c.counter = true; ev.push(c); if (c.kill) deadA = true;
+      const c = strike(S, d, a, false); c.counter = true; ev.push(c); if (c.kill) deadA = true;
     } else {
-      const s2 = strike(S, d, a); ev.push(s2);
-      if (s2.kill) { deadA = true; const c = strike(S, a, d); c.counter = true; ev.push(c); if (c.kill) deadD = true; }
+      const s2 = strike(S, d, a, false); ev.push(s2);
+      if (s2.kill) { deadA = true; const c = strike(S, a, d, true); c.counter = true; ev.push(c); if (c.kill) deadD = true; }
     }
     return { a: a.id, d: d.id, ev, deadA, deadD };
   }
@@ -342,9 +369,11 @@
     const loot = Math.ceil(c.size / 2), before = c.size;
     c.size = Math.max(1, Math.floor(c.size / 2)); c.sackedR = S.round;
     const h = H(S, hid); h.denarii += loot; h.stats.sacks++;
-    addAppr(S, hid, rebelHeld ? 30 : 20, 'Sack');
-    if (prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped) addAppr(S, prevOwner, -20, 'City sacked');
-    log(S, hid, 'fire', 'House ' + h.name + ' sacks ' + reg(rid).name + ': +' + loot + ' denarii loot, output ' + before + ' → ' + c.size + ', approval +' + (rebelHeld ? 30 : 20) + (prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped ? '; House ' + H(S, prevOwner).name + ' −20' : '') + '.', { big: true, region: rid });
+    const V = S.cfg && S.cfg.variant;
+    const gain = V && V.sackGainScale ? R.sackAppr(S, rebelHeld ? 30 : 20, before, c.size) : (rebelHeld ? 30 : 20), pen = R.sackAppr(S, 20, before, c.size);
+    if (gain) addAppr(S, hid, gain, 'Sack');
+    if (pen && prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped) addAppr(S, prevOwner, -pen, 'City sacked');
+    log(S, hid, 'fire', 'House ' + h.name + ' sacks ' + reg(rid).name + ': +' + loot + ' denarii loot, output ' + before + ' → ' + c.size + ', approval +' + gain + (prevOwner && prevOwner !== hid && H(S, prevOwner) && !H(S, prevOwner).skipped ? '; House ' + H(S, prevOwner).name + ' −' + pen : '') + '.', { big: true, region: rid });
     fx(S, { type: 'sack', region: rid, by: hid, before, after: c.size, loot, prev: prevOwner || null });
   }
   function conquest(S, hid, rid, beaten, from) { // from: where the conqueror came from (for the board's animation only)

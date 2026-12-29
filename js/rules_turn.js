@@ -449,18 +449,29 @@
     card(S, null, { icon: 'axe', title: F.name + ' invade ' + reg(at).name, text: left ? left + ' warbands have broken through and will raid the richest holdings.' : 'The invaders were destroyed at the frontier.', kind: 'invasion', region: at, faction: f });
   }
   function raidable(S, f, rid) {
-    const st = S.regions[rid]; if (!st.city || !st.owner || st.city.size < 2) return false; // a ruin holds nothing worth taking
+    const st = S.regions[rid]; if (!st.city || !st.owner || st.city.size < ((S.cfg && S.cfg.variant && S.cfg.variant.raidMin) || 2)) return false; // a ruin holds nothing worth taking
     const h = H(S, st.owner); if (!h) return false;
     if (h.liege === f) return false;
     if (f === 'persians' && h.religion === 'zoroastrianism') return false;
     return !(S.raided[f] || []).includes(rid);
   }
+  // Approval lost by the owner of a sacked city: the agreed rule follows the damage, 4 per point of output
+  // destroyed, at most the manual's 20 (a city of 1 loses nothing, so costs nothing). The sacker's gain stays as written.
+  // Other modes are test switches (S.cfg.variant.sackScale: 'flat', 'tier', 'linear').
+  R.sackAppr = function (S, base, before, after) {
+    const V = S.cfg && S.cfg.variant, m = (V && V.sackScale) || 'damage';
+    if (m === 'flat') return base;
+    if (m === 'tier') return before >= 5 ? base : before >= 3 ? Math.round(base / 2) : before === 2 ? Math.round(base / 4) : 0;
+    if (m === 'damage') return Math.min(base, 4 * (before - after)); // 4 approval per point of output destroyed
+    if (m === 'linear') return Math.min(base, Math.round(base * before / 10));
+    return base;
+  };
   function raidSack(S, f, rid) {
     if (!raidable(S, f, rid)) return false;
     const st = S.regions[rid], c = st.city;
     const before = c.size; c.size = Math.max(1, Math.floor(c.size / 2)); c.sackedR = S.round;
     (S.raided[f] = S.raided[f] || []).push(rid);
-    const pen = (S.cfg && S.cfg.variant && S.cfg.variant.raidAppr != null) ? S.cfg.variant.raidAppr : 20; // variant switch; the agreed rule is −20
+    const pen = R.sackAppr(S, (S.cfg && S.cfg.variant && S.cfg.variant.raidAppr != null) ? S.cfg.variant.raidAppr : 20, before, c.size); // the owner loses approval in step with the damage
     if (pen) addAppr(S, st.owner, -pen, 'City sacked');
     log(S, st.owner, 'fire', 'The ' + FACTIONS[f].name + ' sack ' + reg(rid).name + ': its output falls from ' + before + ' to ' + c.size + '. House ' + H(S, st.owner).name + ' approval −' + pen + '.', { big: true, region: rid, faction: f });
     fx(S, { type: 'sack', region: rid, by: f, before, after: c.size, prev: st.owner });

@@ -214,7 +214,8 @@
     document.querySelectorAll('#nav [data-tip]').forEach(b => { b.addEventListener('pointerenter', e => showTip('<b>' + esc(b.dataset.tip) + '</b>', e.clientX - 120, e.clientY + 20)); b.addEventListener('pointerleave', hideTip); });
     root.addEventListener('keydown', e => {
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-      if (e.key === 'Escape') { if (modal && !modal.sticky) closeModal(); else setSel(null); }
+      if (e.key === 'Escape') { if (pend) hidePop(); else if (modal && !modal.sticky) closeModal(); else setSel(null); }
+      else if (e.key === 'Enter' && pend && !modal) { e.preventDefault(); U.confirmMove(); }
       else if (e.key.toLowerCase() === 'c' && !modal) $('chron').classList.toggle('collapsed');
       else if (e.key.toLowerCase() === 'n' && !modal && canAct()) cycleReady();
     });
@@ -391,19 +392,21 @@
     return us.filter(u => !u.ship && u.type !== 'SIC' && u.mv > 0).map(u => u.id);
   }
   function setSel(rid, ids) {
+    if (typeof hidePop === 'function' && pend) hidePop();
     sel = rid ? { rid, ids: ids || (canAct() ? myMovable(rid) : []) } : null;
     BD.setSelected(rid, null);
     applyHighlights(); panel(); hint(); BD.refreshBadges();
   }
   U.setSel = setSel;
   U.selected = () => sel ? { rid: sel.rid, ids: sel.ids.slice() } : null;
-  const oddsCache = {};
+  const oddsCache = {}; let mkText = {};
   function applyHighlights() {
     reach = null;
-    if (!sel || !canAct() || !sel.ids.length) { BD.setHighlights(null); BD.setMarkers([]); return; }
+    if (!sel || !canAct() || !sel.ids.length) { if (pend) hidePop(); BD.setHighlights(null); BD.setMarkers([]); return; }
     const s = S(), hid = active();
     sel.ids = sel.ids.filter(id => s.units[id] && s.units[id].owner === hid);
-    reach = R.reach(s, hid, sel.ids);
+    reach = R.reach(s, hid, sel.ids); mkText = {};
+    if (pend && !reach[pend.rid]) hidePop();
     const hm = {}, mk = [];
     const types = sel.ids.map(id => s.units[id].type);
     for (const rid in reach) {
@@ -415,31 +418,66 @@
         if (oddsCache[key] == null) oddsCache[key] = AI.simWin(s, hid, types, defs, rid, 160);
         text = Math.round(oddsCache[key] * 100) + '%';
       }
-      mk.push({ rid, icon: KIND[o.kind].i, color: KIND[o.kind].c, text });
+      mk.push({ rid, icon: KIND[o.kind].i, color: KIND[o.kind].c, text }); mkText[rid] = text;
     }
     BD.setHighlights(hm, true); BD.setMarkers(mk);
   }
-  async function onPick(rid) {
+  // A click on a land the selected army can reach does not move it at once: a small card asks first
+  // (click the land again, press Enter, or press the card's button), and offers to select the units there instead.
+  let pend = null;
+  function hidePop() { pend = null; const p = $('mvPop'); if (p) p.classList.add('hidden'); }
+  U.hideMovePop = hidePop;
+  function showPop(rid, ev) {
+    const s = S(), o = reach[rid], K = KIND[o.kind], n = sel.ids.length;
+    const verb = { move: 'March', land: 'Land', attack: 'Attack', claim: 'Claim', capture: 'Capture', embark: 'Embark', sail: 'Sail', naval: 'Attack' }[o.kind] || 'Go';
+    const odds = (o.kind === 'attack' || o.kind === 'naval') ? (mkText[rid] ? mkText[rid] + ' to win' : '') : '';
+    const fromName = R.reg(sel.rid).name, mineThere = canAct() && myMovable(rid).length;
+    let p = $('mvPop'); if (!p) { p = document.createElement('div'); p.id = 'mvPop'; document.body.appendChild(p); }
+    p.style.setProperty('--c', K.c);
+    p.innerHTML = '<div class="mvh">' + icon(K.i) + '<b>' + verb + ' ' + esc(R.reg(rid).name) + '</b>' + (odds ? '<span class="odds">' + odds + '</span>' : '') + '</div>' +
+      '<div class="ctx">' + n + ' unit' + (n > 1 ? 's' : '') + ' from ' + esc(fromName) + '</div>' +
+      '<div class="row"><button class="btn pri" data-go>' + icon(K.i) + verb + '</button>' + (mineThere ? '<button class="btn" data-pick>' + icon('target') + 'Select the army here</button>' : '') + '<button class="btn" data-x>Cancel</button></div>';
+    p.classList.remove('hidden');
+    const W = p.offsetWidth, H = p.offsetHeight, x = ev && ev.clientX != null ? ev.clientX : innerWidth / 2, y = ev && ev.clientY != null ? ev.clientY : innerHeight / 2;
+    p.style.left = Math.max(8, Math.min(innerWidth - W - 8, x - W / 2)) + 'px';
+    p.style.top = Math.max(8, Math.min(innerHeight - H - 8, y + 18)) + 'px';
+    pend = { rid };
+    p.querySelector('[data-go]').onclick = () => doMove(rid);
+    const pk = p.querySelector('[data-pick]'); if (pk) pk.onclick = () => { hidePop(); SFX.play('click'); setSel(rid); };
+    p.querySelector('[data-x]').onclick = () => hidePop();
+    SFX.play('click');
+  }
+  async function doMove(rid) {
+    hidePop();
+    if (!(sel && reach && reach[rid] && canAct())) return;
+    const ids = sel.ids.slice(), kind = reach[rid].kind;
+    SFX.play(kind === 'attack' || kind === 'naval' ? 'clash' : 'drum');
+    const r = await act({ type: 'move', house: active(), units: ids, to: rid });
+    if (r.ok) {
+      const left = ids.filter(id => S().units[id] && S().units[id].loc === rid && S().units[id].mv > 0);
+      if (!S().battle) setSel(rid, left.length ? left : undefined);
+    }
+  }
+  U.confirmMove = () => { if (pend) doMove(pend.rid); };
+  async function onPick(rid, ev) {
     hideTip();
     if (modal) return;
-    if (!rid) { setSel(null); return; }
+    if (!rid) { hidePop(); setSel(null); return; }
     if (sel && reach && reach[rid] && canAct()) {
-      const ids = sel.ids.slice(), kind = reach[rid].kind;
-      SFX.play(kind === 'attack' || kind === 'naval' ? 'clash' : 'drum');
-      const r = await act({ type: 'move', house: active(), units: ids, to: rid });
-      if (r.ok) {
-        const left = ids.filter(id => S().units[id] && S().units[id].loc === rid && S().units[id].mv > 0);
-        if (!S().battle) setSel(rid, left.length ? left : undefined);
-      }
-      return;
+      if (pend && pend.rid === rid) return doMove(rid); // a second click on the same land confirms
+      return showPop(rid, ev);
     }
+    hidePop();
     SFX.play('click');
     setSel(rid);
   }
-  function onBadge(rid, key) {
+  function onBadge(rid, key, ev) {
     if (modal) return;
     const p = BD.pieces()[key];
-    if (sel && reach && reach[rid] && canAct()) return onPick(rid);
+    // a click on one of your own armies always selects it; any other badge behaves like a click on its land
+    const own = p && canAct() && p.owner === active();
+    if (!own && sel && reach && reach[rid] && canAct()) return onPick(rid, ev);
+    hidePop();
     let ids;
     if (p && canAct() && p.owner === active()) {
       const s = S();
@@ -541,6 +579,10 @@
         const can = R.attackHereUnits(s, hid, rid, o), picked = can.filter(id => sel.ids.includes(id)), n = (picked.length ? picked : can).length;
         if (n) html += '<div class="row" style="margin-top:6px"><button class="btn danger" data-atk="' + o + '" title="Your units here that have not moved this turn attack this army where it stands. There is no retreat.">' + icon('swords') + 'Attack here with ' + n + '</button>' + (R.truce(s, hid, o) ? '<span class="ctx">breaks your truce</span>' : '') + '</div>';
       }
+      if (isMine && canAct()) { // take, where it stands, land that nobody defends (an army that marched in under a truce, say)
+        const can = R.seizeHereUnits(s, hid, rid), n = can.length;
+        if (n) html += '<div class="row" style="margin-top:6px"><button class="btn danger" data-seize title="Your units here that have not moved this turn take the territory where they stand, as if they had just marched in.">' + icon(st.city ? 'fire' : 'flag') + (st.city ? 'Take and sack ' : 'Take ') + esc(R.reg(rid).name) + '</button>' + (own && R.truce(s, hid, own) ? '<span class="ctx">breaks your truce</span>' : '') + '</div>';
+      }
       if (isMine) {
         const disb = us.filter(u => sel.ids.includes(u.id) && !u.watch && !u.garrison).length;
         html += '<div class="row" style="margin-top:6px">' + (s.round > 1 ? '<button class="btn" data-a="all">' + icon('check') + 'Select ready</button>' : '') + (disb ? '<button class="btn danger" data-a="disband">' + icon('close') + 'Disband ' + disb + '</button>' : '') + '</div>';
@@ -565,6 +607,14 @@
     on('disband', async () => { const ids = sel.ids.filter(id => s.units[id] && !s.units[id].watch); if (await confirmBox('Disband', 'Disband ' + ids.length + ' unit(s)? They are gone for good.', 'Disband', 'close')) { await act({ type: 'disband', house: hid, units: ids }); setSel(rid); } });
     on('recruit', () => openRecruit(rid));
     P.querySelectorAll('[data-m]').forEach(b => b.onclick = () => runMission(spy, b));
+    const sz = P.querySelector('[data-seize]');
+    if (sz) sz.onclick = async () => {
+      const o = st.owner, can = R.seizeHereUnits(s, hid, rid);
+      const msg = (o ? 'Take ' + R.reg(rid).name + ' from ' + hname(o) : 'Claim ' + R.reg(rid).name) + (st.city ? ' and sack its city (output ' + st.city.size + ' → ' + Math.max(1, Math.floor(st.city.size / 2)) + ')' : '') + '. ' + can.length + ' unit(s) here spend their move.' + (o && R.truce(s, hid, o) ? ' This breaks your truce with them.' : '');
+      if (!(await confirmBox('Take ' + R.reg(rid).name, msg, 'Take it', st.city ? 'fire' : 'flag'))) return;
+      const r = await act({ type: 'seizeHere', house: hid, units: can, region: rid });
+      if (r.ok) SFX.play('drum');
+    };
     P.querySelectorAll('[data-atk]').forEach(b => b.onclick = async () => {
       const o = b.dataset.atk, can = R.attackHereUnits(s, hid, rid, o), picked = can.filter(id => sel.ids.includes(id)), ids = picked.length ? picked : can;
       const msg = ids.length + ' unit(s) will attack the army of ' + hname(o) + ' in ' + R.reg(rid).name + ', with no retreat.' + (R.truce(s, hid, o) ? ' This breaks your truce with them.' : '');
@@ -643,7 +693,7 @@
 
   // ------------------------------------------------------------------ modal plumbing
   function openModal(title, ic, html, bind, opts) {
-    opts = opts || {};
+    opts = opts || {}; if (pend) hidePop();
     const prevClose = modal && modal.onClose;
     modal = { kind: opts.kind, render: opts.render, sticky: !!opts.sticky, onClose: opts.onClose };
     if (prevClose && opts.kind !== 'confirm') { /* replaced */ }
@@ -761,6 +811,31 @@
     }
     if (!S().chars[cid].spouse) toast({ icon: 'ring', color: '#a5262c', title: 'Every house said no', text: 'Try again next turn, when children may have been born, or marry a commoner (−20 approval).' });
   }
+  // ------------------------------------------------------------------ marriage proposals, spelled out
+  const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+  function roleOf(s, c, viewer) {
+    const own = c.house === viewer ? 'your ' : 'House ' + esc(s.houses[c.house].name) + '\'s ';
+    if (c.role === 'caesar') return (c.house === viewer ? 'your ' : 'House ' + esc(s.houses[c.house].name) + '\'s ') + (c.gender === 'f' ? 'Empress' : 'Caesar');
+    const i = R.succLine(s, c.house).indexOf(c);
+    return own + (c.gender === 'f' ? 'daughter' : 'son') + (i >= 0 ? ', ' + (ORD[i] || (i + 1) + 'th') + ' in line' : '');
+  }
+  function marriageView(s, p, viewer) {
+    const br = s.chars[p.bride], gr = s.chars[p.groom]; if (!br || !gr) return esc(R.describeProposal(s, p));
+    const mover = p.home === 'bride' ? gr : br, home = p.home === 'bride' ? br.house : gr.house;
+    const person = c => '<div class="mp type-' + c.type + '">' + crest(c.house) + '<div><b>' + esc(c.name) + '</b><small>' + roleOf(s, c, viewer) + '</small><span class="tchip">' + typeName(c.type) + '</span></div></div>';
+    const W = [];
+    if (mover.house === viewer) {
+      const line = R.succLine(s, viewer), only = line.length === 1 && line[0] === mover;
+      W.push('<b>' + esc(mover.name) + '</b> would leave your house for House ' + esc(s.houses[home].name) + (line[0] === mover ? ': your <b>first in line</b> to the throne' : '') + (only ? ', and your <b>only heir</b>. If your Caesar then dies, your house falls' : '') + '.');
+    } else W.push('<b>' + esc(mover.name) + '</b> would leave House ' + esc(s.houses[mover.house].name) + ' and join ' + (home === viewer ? 'your house' : 'House ' + esc(s.houses[home].name)) + '.');
+    for (const c of [br, gr]) if (c.house !== viewer && (c.type === 'insane' || c.type === 'stupid')) W.push('<b>' + esc(c.name) + '</b> is <b>' + typeName(c.type) + '</b>.');
+    const no = R.childForbid(br.type, gr.type).filter(t => t === 'legendary' || t === 'revered' || t === 'competent');
+    if (no.length) W.push('Their children can never be ' + no.map(typeName).join(' or ') + ' (a child\'s type is limited by both parents).');
+    const warn = (mover.house === viewer && R.succLine(s, viewer)[0] === mover) || [br, gr].some(c => c.house !== viewer && (c.type === 'insane' || c.type === 'stupid'));
+    return '<div class="mprop">' + person(br) + '<div class="mring">' + icon('ring') + '</div>' + person(gr) + '</div>' +
+      '<div class="mnote' + (warn ? ' warn' : '') + '">' + W.join(' ') + ' Alliance: +3 approval to each house; they may not attack each other while the couple lives.</div>';
+  }
+  U.marriageView = marriageView;
   function personCard(c, actions) {
     const ti = R.TYPE_INFO[c.type];
     const role = c.role === 'caesar' ? 'Caesar' : c.role === 'spouse' ? (c.gender === 'f' ? 'Wife' : 'Husband') + (c.origin && c.origin !== c.house && S().houses[c.origin] ? ' · of House ' + S().houses[c.origin].name : c.origin === 'commoner' ? ' · commoner' : '') : c.role === 'watch' ? 'Imperial Watch' : (c.gender === 'f' ? 'Daughter' : 'Son');
@@ -858,7 +933,7 @@
       const pend = R.pendingFor(s, hid);
       if (pend.length) {
         html += '<h4 class="sec" style="margin:0 0 8px">' + icon('scroll') + 'Envoys await your answer</h4><div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px">';
-        for (const p of pend) html += '<div class="prop">' + crest(p.from) + '<p>' + esc(R.describeProposal(s, p)) + '.</p>' + (responder ? '<button class="btn pri" data-yes="' + p.id + '">' + icon('check') + 'Accept</button><button class="btn" data-no="' + p.id + '">' + icon('close') + 'Decline</button>' : '') + '</div>';
+        for (const p of pend) html += '<div class="prop">' + crest(p.from) + (p.kind === 'marriage' ? '<div class="pm"><p><b>House ' + esc(s.houses[p.from].name) + '</b> proposes a marriage:</p>' + marriageView(s, p, hid) + '</div>' : '<p>' + esc(R.describeProposal(s, p)) + '.</p>') + (responder ? '<button class="btn pri" data-yes="' + p.id + '">' + icon('check') + 'Accept</button><button class="btn" data-no="' + p.id + '">' + icon('close') + 'Decline</button>' : '') + '</div>';
         html += '</div>';
       }
       const outp = s.proposals.filter(p => p.from === hid);
@@ -912,6 +987,9 @@
         form = { to, kind: k, mine: form && form.mine }; rerender();
       });
       B.querySelectorAll('[data-fs]').forEach(b => b.onclick = async () => { const f = b.dataset.fs; if (await confirmBox('Swear to the ' + R.FACTIONS[f].name, 'Each turn you must send them as many units as you hold cities, or the oath breaks.', 'Swear', 'axe')) await act({ type: 'swear', house: hid, to: f }); openDiplomacy(); });
+      // spell out the chosen match under the list: who, whose, what type, who leaves home
+      const pairSel = B.querySelector('.form select[name="pair"]'), prev = B.querySelector('.form .mprev');
+      if (pairSel && prev) { const show = () => { const v = pairSel.value.split('>'); prev.innerHTML = marriageView(S(), { bride: v[0], groom: v[1], home: v[2] === 'b' ? 'bride' : null }, hid); }; pairSel.onchange = show; show(); }
       const sendBtn = B.querySelector('[data-send]');
       if (sendBtn) sendBtn.onclick = async () => {
         const F = B.querySelector('.form'); const val = n => { const e = F.querySelector('[name="' + n + '"]'); return e ? e.value : undefined; };
@@ -951,10 +1029,10 @@
         const cost = p => { const m = mover(p); return m.house === hid ? (m.id === myFirst ? 3 : 1) : lastHeir(m) ? 2 : 0; };
         pairs.sort((a, b) => isMine(b) - isMine(a) || cost(a) - cost(b) || (b[0].role === 'caesar' || b[1].role === 'caesar') - (a[0].role === 'caesar' || a[1].role === 'caesar'));
         const anyBride = R.HOUSES.some(x => R.charsOf(s, x.id, c => R.canGive(c) || R.canHost(s, c)).length);
-        const who = (c, tag) => esc(c.name) + ' (' + (c.role === 'caesar' ? (c.gender === 'f' ? 'Empress · ' : 'Caesar · ') : '') + typeName(c.type) + (tag ? ' · only heir' : '') + ')';
+        const who = (c, tag) => esc(c.name) + ' (' + roleOf(s, c, hid) + ' · ' + typeName(c.type) + (tag ? ' · only heir' : '') + ')';
         if (!pairs.length) f += '<span class="ctx">' + (anyBride ? 'No possible match: a daughter weds an unmarried son or Caesar, or an Empress or a daughter first in line takes an unmarried son into her house.' : 'No house has an unmarried daughter yet. Children are born once a Caesar marries, so until then the only match is a commoner (Dynasty panel, −20 approval).') + '</span>';
-        else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + (p[2] ? '>b' : '') + '">' + (p[2] ? who(p[1], !sure(p)) + ' joins ' + who(p[0], false) + '\'s house' : who(p[0], !sure(p)) + ' weds ' + who(p[1], false)) + '</option>').join('') + '</select>' +
-          (pairs.some(p => !sure(p)) && s.houses[to].ctrl !== 'human' ? '<div class="ctx">' + (AI.warmth(s.houses[to].ctrl) ? 'A ' + s.houses[to].ctrl[0].toUpperCase() + s.houses[to].ctrl.slice(1) + ' CPU house seldom gives away its only heir, but may.' : 'A Hard CPU house will not give away its only heir.') + '</div>' : '');
+        else f += '<select name="pair">' + pairs.map(p => '<option value="' + p[0].id + '>' + p[1].id + (p[2] ? '>b' : '') + '">' + (p[2] ? who(p[1], !sure(p)) + ' joins ' + who(p[0], false) + '\'s house' : who(p[0], !sure(p)) + ' weds ' + who(p[1], false)) + '</option>').join('') + '</select><div class="mprev"></div>' +
+          (pairs.some(p => !sure(p)) && s.houses[to].ctrl !== 'human' ? '<div class="ctx">' + (AI.warmth(s.houses[to].ctrl) ? (s.houses[to].ctrl === 'easy' ? 'An Easy' : 'A Normal') + ' CPU house seldom gives away its only heir, but may.' : 'A Hard CPU house will not give away its only heir.') + '</div>' : '');
         if (pairs.length) f += '<button class="btn pri" data-send>' + icon('ring') + 'Propose</button>';
       } else if (k === 'tribute') {
         const g = s.houses[to];
@@ -1016,9 +1094,11 @@
   function duelHtml(B, du) {
     const nm = id => { const ro = B.roster[id]; return ro ? '<span class="g" style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;color:#fff;background:' + hcol(ro.owner) + '">' + glyph(ro.type) + '</span>' + UN[ro.type].short : '?'; };
     return '<div class="duel">' + du.ev.map(e => {
-      let x = nm(e.a) + (e.counter ? ' <i>counter</i>' : '') + ' ' + icon('swords') + ' <span class="die ' + (e.hit ? 'ok' : 'no') + '" title="needs ≤ ' + e.need + '">' + e.r1 + '</span>';
-      if (e.hit) x += ' ' + icon('shield') + ' <span class="die ' + (e.block ? 'ok' : 'no') + '" title="block on ≤ ' + e.needB + '">' + e.r2 + '</span>';
-      x += e.kill ? ' <b style="color:#a5262c">' + icon('skull') + nm(e.d) + '</b>' : '';
+      // each die shows its roll and the number it had to meet: the striker's Attack, then the target's Defence
+      const die = (r, need, ok, tip) => '<span class="die ' + (ok ? 'ok' : 'no') + '" title="' + tip + '">' + r + '<small>≤' + need + '</small></span>';
+      let x = nm(e.a) + (e.counter ? ' <i>counter</i>' : '') + ' ' + icon('swords') + die(e.r1, e.need, e.hit, 'Strike: hits on a roll of ' + e.need + ' or lower (its Attack)');
+      if (e.hit) x += ' <span style="opacity:.5">→</span> ' + nm(e.d) + ' ' + icon('shield') + die(e.r2, e.needB, e.block, 'Block: blocks on a roll of ' + e.needB + ' or lower (its Defence)') + (e.block ? ' <i>blocked</i>' : ' <b style="color:#a5262c">' + icon('skull') + 'falls</b>');
+      else x += ' <i>misses</i>';
       return '<span style="display:inline-flex;align-items:center;gap:3px">' + x + '</span>';
     }).join('<span style="opacity:.4">│</span>') + '</div>';
   }
@@ -1037,7 +1117,7 @@
       html += '<div style="margin:14px 0 6px" class="row"><b>Chance of victory if you fight on: ' + Math.round(p * 100) + '%</b></div><div class="oddsbar"><i style="width:' + Math.round(p * 100) + '%"></i></div>';
       html += '<div class="row" style="margin-top:12px"><button class="btn pri" id="bRound">' + icon('dice') + 'Fight a round</button><button class="btn" id="bAuto">' + icon('ff') + 'Fight to the end</button>' + (B.noRetreat ? '<span class="ctx">No retreat possible</span>' : '<button class="btn" id="bRet">' + icon('retreat') + 'Retreat</button>') + '</div>';
     }
-    html += '<div class="ctx" style="margin-top:12px">Each round, units pair off. The striker hits on a roll ≤ its attack; the target then blocks on a roll ≤ its defence. A unit that falls strikes back once.</div>';
+    html += '<div class="ctx" style="margin-top:12px">Each round, units pair off. The attacking side rolls against its <b>Attack</b> in every roll, the defending side against its <b>Defence</b>. A strike hits on a roll at or under that number, then the target blocks on a roll at or under its own. If the strike fails, the target strikes back; a unit that falls strikes back once.</div>';
     const rounds = live ? B.rounds.slice(-1) : B.rounds;
     if (rounds.length) html += '<div id="duels">' + rounds.map((rd, i) => '<div class="ctx" style="font-weight:800;margin-top:4px">Round ' + (live ? B.rounds.length : i + 1) + '</div>' + rd.map(du => duelHtml(B, du)).join('')).join('') + '</div>';
     return html;
@@ -1267,7 +1347,7 @@
       '<h3>Units</h3>' + T(units, ['Unit', 'ATK', 'DEF', 'Move', 'Cost', '']) + '<p>Opponents: ' + npc.map(r => r[0] + ' ' + r[1] + '/' + r[2]).join(' · ') + '.</p>' +
       '<p>Troops deploy only at your first city (capital), at a city at maximum output, or at Noricum (for the Watch). New troops cannot move until your next turn. Ships launch into an adjacent sea; land units embark onto your ships in an adjacent sea (1 move) and land on any adjacent coast.</p>' +
       '<h3>Upkeep</h3><p>You maintain 2 units per territory you hold, plus your standing and Caesar bonuses, for free. Each unit beyond that costs 1 denarius for the 1st–5th, 2 for the 6th–10th, and so on. Watch troops and garrisons cost nothing.</p>' +
-      '<h3>Battle</h3><p>Units pair off every round. The striker hits on a d100 roll at or under its attack; the target then blocks on a roll at or under its defence. If the attacker misses or is blocked, the defender strikes back the same way. A unit that is defeated gets one final counter-strike. Rounds repeat until one side is destroyed or the attacker retreats to where it came from. Taking a territory with a city sacks it: you gain half its output in loot, its output is halved, and you gain +20 approval (+30 if rebels held it); its former owner loses 20.</p>' +
+      '<h3>Battle</h3><p>Units pair off every round. The attacking side rolls against its attack in every roll it makes, and the side defending the territory against its defence. The attacker strikes first and hits on a d100 roll at or under its attack; the defender then blocks on a roll at or under its defence. If the attacker misses or is blocked, the defender strikes back on a roll at or under its defence, and the attacker blocks on a roll at or under its attack. A unit that is defeated gets one final counter-strike, with the same number. Rounds repeat until one side is destroyed or the attacker retreats to where it came from. Taking a territory with a city sacks it: you gain half its output in loot, its output is halved, and you gain +20 approval (+30 if rebels held it); its former owner loses 4 approval per point of output destroyed, at most 20.</p>' +
       '<h3>Approval</h3>' + T(R.STANDINGS.map(s => [s.name, s.min === -Infinity ? 'below 1' : s.min + '+', '+' + s.free, s.revolt ? s.revolt + '%' : '—', s.rebels ? s.rebels[0] + ' levies, ' + s.rebels[1] + ' archers' : '']), ['Standing', 'From', 'Free upkeep', 'Revolt', 'Rebels']) +
       '<p>A revolt seizes your richest non-capital city. With none to seize, you are forced to collect Token taxes. Kills +1 (+3 against rebels); losses −2 (−4 to rebels); children +1 each; marriage alliance +3; commoner marriage −20; a woman inherits −12; assassination of your Caesar −20, of an heir −10 (cut by 20% if you keep Praetorian Guard).</p>' +
       '<h3>Taxes</h3>' + T(R.TAX_ORDER.map(l => [R.TAXES[l].name, sign(R.TAXES[l].d) + ' per city', sign(R.TAXES[l].appr) + ' approval'])) +
@@ -1279,7 +1359,7 @@
       '<p>Missions: assassinate a family member, kill a unit, sabotage a city (−1 output), steal a ship from an adjacent sea, kill or turn an enemy Sicarius, or launch a turncoat attack before a battle. A clean success raises his level. A caught Sicarius defects to his victim (or is executed for attacking his own family).</p>' +
       '<h3>The Imperial Watch</h3><p>Any house may station land troops at Noricum. Unmarried heirs may join, bringing Cataphracts; the best of them commands. A Competent or better commander gives +10 defence, Lazy 0, Stupid −10, Insane −20. Legendary commanders raise 2 Limitanei each round, Revered 1.</p>' +
       '<h3>House bonuses</h3>' + T(R.HOUSES.map(h => ['<b>' + h.name + '</b> (' + esc(R.reg(h.cap).name) + ')', '<i>' + h.bonus + '</i>', esc(h.bonusText)])) +
-      '<h3>Interpretations agreed for this edition</h3><ul><li>Attack in place: units that have not moved this turn may attack another house\'s army standing in the same territory (after a truce, say). It is a normal battle with no retreat, and it breaks any truce with that house. Marriage and fealty still forbid it.</li><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and starts married to a Competent wife; their children are rolled before the first turn, so every house has heirs to marry from the start.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
+      '<h3>Interpretations agreed for this edition</h3><ul><li>Take in place: an army standing in another house\'s territory that no army defends (it marched in under a truce, say) may take it where it stands, as if it had just marched in: the land changes hands and a city there is sacked. Only units that have not moved this turn may; it breaks any truce, and a marriage or an oath of fealty forbids it.</li><li>Attack in place: units that have not moved this turn may attack another house\'s army standing in the same territory (after a truce, say). It is a normal battle with no retreat, and it breaks any truce with that house. Marriage and fealty still forbid it.</li><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and starts married to a Competent wife; their children are rolled before the first turn, so every house has heirs to marry from the start.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>A sacked city costs its owner 4 approval for each point of output destroyed, at most 20: halving a city of 10 costs 20, a city of 3 costs 8, a city of 2 costs 4, and a city of 1 costs nothing. The sacker still gains +20 (+30 from rebels).</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
     openModal('Rules of Imperium', 'book', html, null, { kind: 'rules', wide: true });
   }
   U.openRules = openRules;

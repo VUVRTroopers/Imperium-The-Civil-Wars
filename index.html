@@ -52,6 +52,19 @@ h1,h2,h3{font-family:var(--serif);margin:0;line-height:1.08;letter-spacing:.02em
 .nb .badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font:800 11px/18px var(--sans);padding:0 4px}
 .nb.warn{animation:warn 1.4s ease-in-out infinite}
 .nb.danger{background:#a5262c;color:#fff}
+.mprop{display:flex;align-items:stretch;gap:6px;margin:6px 0}
+.mprop .mp{flex:1;display:flex;gap:8px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-left:5px solid var(--tc);border-radius:9px;padding:6px 8px;min-width:0}
+.mprop .mp b{display:block}.mprop .mp small{display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
+.mprop .mring{display:grid;place-items:center;color:var(--gold)}
+.mnote{font-size:13px;color:var(--muted);line-height:1.35}.mnote.warn{color:#8f1d23}.mnote.warn::before{content:'⚠ ';font-weight:800}
+.prop .pm{flex:1;min-width:0}.form .mprev{margin:6px 0}
+@media (max-width:640px){.prop{flex-wrap:wrap}.prop .pm{flex-basis:100%}.mprop{flex-direction:column}.mprop .mring{padding:2px 0}#mvPop{max-width:calc(100vw - 16px)}}
+#mvPop{position:fixed;z-index:60;min-width:220px;max-width:340px;background:var(--marble);color:var(--ink);border:2px solid var(--c,#b98914);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:14px}
+#mvPop.hidden{display:none}
+#mvPop .mvh{display:flex;align-items:center;gap:8px;font-size:16px;margin-bottom:2px}
+#mvPop .mvh svg{color:var(--c);width:20px;height:20px}
+#mvPop .odds{margin-left:auto;font-weight:700;color:var(--c)}
+#mvPop .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 @keyframes warn{50%{box-shadow:0 0 0 3px var(--red)}}
 .netchip{display:flex;align-items:center;gap:6px;font-size:13px;padding:0 10px;color:var(--muted)}
 
@@ -178,7 +191,8 @@ input[type=number]{width:90px}
 .vs{font:900 28px var(--serif);color:var(--gold);align-self:center}
 #duels{margin-top:12px;display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow:auto}
 .duel{display:flex;gap:6px;align-items:center;font-size:13px;padding:4px 8px;border-radius:8px;background:var(--marble);flex-wrap:wrap;animation:tin .25s}
-.die{display:inline-grid;place-items:center;min-width:34px;height:26px;border-radius:6px;font:800 14px var(--sans);background:#fff;border:1px solid var(--line)}
+.die small{font-size:10px;font-weight:700;opacity:.7;margin-left:2px}
+.die{display:inline-flex;align-items:baseline;justify-content:center;padding:3px 6px 0;min-width:34px;height:26px;box-sizing:border-box;border-radius:6px;font:800 14px var(--sans);background:#fff;border:1px solid var(--line)}
 .die.ok{background:#d6ecdc;color:var(--green);border-color:#a9d4b8}.die.no{background:#f3d3cf;color:var(--red);border-color:#e3aaa3}
 .result{font:900 30px var(--serif);text-align:center;padding:8px;letter-spacing:.04em}
 
