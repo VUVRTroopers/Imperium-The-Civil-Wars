@@ -223,6 +223,7 @@
       case 'recruit': return recruit(S, hid, cmd);
       case 'disband': return disband(S, hid, cmd.units || []);
       case 'move': return R.move(S, hid, cmd.units || [], cmd.to);
+      case 'attackHere': return R.attackHere(S, hid, cmd.units || [], cmd.region, cmd.target);
       case 'spy': return R.spy(S, hid, cmd);
       case 'marryCommoner': return marryCommoner(S, hid, cmd.char);
       case 'watch': return sendToWatch(S, hid, cmd.char);

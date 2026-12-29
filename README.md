@@ -68,6 +68,7 @@ Below the buttons a line shows the graphics card in use, the drawing size and th
 - **Character rolls** are used as written: 90+ Legendary, 80+ Revered, 70+ Competent, 40+ Lazy, 20+ Stupid, otherwise Insane.
 - **Each house starts** with a Competent Caesar married to a Competent wife (no approval cost). Their children are rolled before the first turn, so every house, human or CPU, has heirs to marry from the start. (Changed from the earlier unmarried start, which left all-human games with nobody to marry.)
 - **Praetorian Guard** cuts the approval lost to assassinations by 20%.
+- **Attack in place.** Units that have not moved this turn may attack another house's army standing in the same territory, for example after a truce: select the territory and press *Attack here* under that army. It is a normal battle with no retreat, and it breaks any truce with that house. Marriage and fealty alliances still forbid it. (A Sicarius turncoat attack in the same spot also kills one enemy unit per attacking unit before the battle.)
 - **Victory:**
   - Every surviving house must be sworn to one emperor.
   - Every territory must hold a city of his bloc, except Hibernia, Caledonia, Frisii, Gepidi, Bohemia, Dacia, Crimea and Noricum.

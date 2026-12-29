@@ -537,6 +537,10 @@
         if (R.isShip(u)) { const cg = R.cargoOf(s, u); for (const c of cg) html += '<span style="display:inline-flex;align-items:center;gap:2px;color:var(--muted)">⟵' + chipFor(c, isMine ? sel.ids.includes(c.id) : true, isMine ? '' : 'enemy') + '</span>'; }
       }
       html += '</div>';
+      if (mine && o !== hid && s.houses[o]) { // attack an army already standing here (after a truce, say)
+        const can = R.attackHereUnits(s, hid, rid, o), picked = can.filter(id => sel.ids.includes(id)), n = (picked.length ? picked : can).length;
+        if (n) html += '<div class="row" style="margin-top:6px"><button class="btn danger" data-atk="' + o + '" title="Your units here that have not moved this turn attack this army where it stands. There is no retreat.">' + icon('swords') + 'Attack here with ' + n + '</button>' + (R.truce(s, hid, o) ? '<span class="ctx">breaks your truce</span>' : '') + '</div>';
+      }
       if (isMine) {
         const disb = us.filter(u => sel.ids.includes(u.id) && !u.watch && !u.garrison).length;
         html += '<div class="row" style="margin-top:6px">' + (s.round > 1 ? '<button class="btn" data-a="all">' + icon('check') + 'Select ready</button>' : '') + (disb ? '<button class="btn danger" data-a="disband">' + icon('close') + 'Disband ' + disb + '</button>' : '') + '</div>';
@@ -561,6 +565,13 @@
     on('disband', async () => { const ids = sel.ids.filter(id => s.units[id] && !s.units[id].watch); if (await confirmBox('Disband', 'Disband ' + ids.length + ' unit(s)? They are gone for good.', 'Disband', 'close')) { await act({ type: 'disband', house: hid, units: ids }); setSel(rid); } });
     on('recruit', () => openRecruit(rid));
     P.querySelectorAll('[data-m]').forEach(b => b.onclick = () => runMission(spy, b));
+    P.querySelectorAll('[data-atk]').forEach(b => b.onclick = async () => {
+      const o = b.dataset.atk, can = R.attackHereUnits(s, hid, rid, o), picked = can.filter(id => sel.ids.includes(id)), ids = picked.length ? picked : can;
+      const msg = ids.length + ' unit(s) will attack the army of ' + hname(o) + ' in ' + R.reg(rid).name + ', with no retreat.' + (R.truce(s, hid, o) ? ' This breaks your truce with them.' : '');
+      if (!(await confirmBox('Attack here', msg, 'Attack', 'swords'))) return;
+      const r = await act({ type: 'attackHere', house: hid, units: ids, region: rid, target: o });
+      if (r.ok) SFX.play('clash');
+    });
   }
   U.panel = () => panel();
   function spySees(u) { return Object.values(S().units).some(x => x.owner === viewer() && x.type === 'SIC' && x.loc === u.loc); }
@@ -1268,7 +1279,7 @@
       '<p>Missions: assassinate a family member, kill a unit, sabotage a city (−1 output), steal a ship from an adjacent sea, kill or turn an enemy Sicarius, or launch a turncoat attack before a battle. A clean success raises his level. A caught Sicarius defects to his victim (or is executed for attacking his own family).</p>' +
       '<h3>The Imperial Watch</h3><p>Any house may station land troops at Noricum. Unmarried heirs may join, bringing Cataphracts; the best of them commands. A Competent or better commander gives +10 defence, Lazy 0, Stupid −10, Insane −20. Legendary commanders raise 2 Limitanei each round, Revered 1.</p>' +
       '<h3>House bonuses</h3>' + T(R.HOUSES.map(h => ['<b>' + h.name + '</b> (' + esc(R.reg(h.cap).name) + ')', '<i>' + h.bonus + '</i>', esc(h.bonusText)])) +
-      '<h3>Interpretations agreed for this edition</h3><ul><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and starts married to a Competent wife; their children are rolled before the first turn, so every house has heirs to marry from the start.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
+      '<h3>Interpretations agreed for this edition</h3><ul><li>Attack in place: units that have not moved this turn may attack another house\'s army standing in the same territory (after a truce, say). It is a normal battle with no retreat, and it breaks any truce with that house. Marriage and fealty still forbid it.</li><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and starts married to a Competent wife; their children are rolled before the first turn, so every house has heirs to marry from the start.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
     openModal('Rules of Imperium', 'book', html, null, { kind: 'rules', wide: true });
   }
   U.openRules = openRules;

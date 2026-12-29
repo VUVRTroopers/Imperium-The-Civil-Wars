@@ -136,6 +136,28 @@
     return { ok: true };
   };
 
+  // ------------------------------------------------------------------ attack in place
+  // An army sharing a territory with another house's army (after a truce, say) may attack it where it stands.
+  // Only units that have not moved this turn may strike; a truce with the target is broken; there is no line of retreat.
+  R.attackHereUnits = function (S, hid, rid, target) {
+    if (S.phase !== 'play' || S.battle || S.round === 1 || reg(rid).type !== 'land') return [];
+    if (!H(S, target) || H(S, target).skipped || !mayAttack(S, hid, target)) return [];
+    if (!unitsAt(S, rid, u => u.owner === target && combat(u) && onLand(u)).length) return [];
+    return unitsAt(S, rid, u => u.owner === hid && combat(u) && onLand(u) && !u.watch && !u.garrison && u.mv > 0 && u.mv >= (UNITS[u.type].mv || 0)).map(u => u.id);
+  };
+  R.attackHere = function (S, hid, ids, rid, target) {
+    if (H(S, target) && !mayAttack(S, hid, target)) return { ok: false, err: 'You may not attack House ' + H(S, target).name + ': a marriage alliance or an oath of fealty binds you.' };
+    const ok = R.attackHereUnits(S, hid, rid, target);
+    const use = (ids && ids.length ? ids : ok).filter(id => ok.includes(id));
+    if (!use.length) return { ok: false, err: 'No unit here can attack: only units that have not moved this turn may strike.' };
+    if (truce(S, hid, target)) { delete S.truces[tkey(hid, target)]; log(S, hid, 'scroll', 'House ' + H(S, hid).name + ' breaks its truce with ' + H(S, target).name + '.', { big: true }); fx(S, { type: 'truceBroken', a: hid, b: target }); }
+    const us = use.map(id => S.units[id]);
+    for (const u of us) { u.mv = 0; u.origin = rid; }
+    log(S, hid, 'swords', us.length + ' unit(s) of House ' + H(S, hid).name + ' turn on House ' + H(S, target).name + ' in ' + reg(rid).name + '.', { big: true });
+    R.startBattle(S, hid, use, rid, { origin: rid, noRetreat: true });
+    return { ok: true };
+  };
+
   // ------------------------------------------------------------------ battle
   function atkOf(S, u, foe) {
     let a = UNITS[u.type].atk;
