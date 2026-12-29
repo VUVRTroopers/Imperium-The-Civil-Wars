@@ -729,7 +729,7 @@
       if (ch.gender === 'm') list = R.charsOf(s, k, x => R.canGive(x)).map(b => ({ bride: b, groom: ch, mover: b }));
       else {
         if (R.canHost(s, ch)) list = R.charsOf(s, k, R.canJoin).map(g => ({ bride: ch, groom: g, mover: g, home: 'bride' }));
-        if (R.canGive(ch)) list = list.concat(R.charsOf(s, k, x => x.gender === 'm' && R.canMarry(x)).map(g => ({ bride: ch, groom: g, mover: ch })));
+        else if (R.canGive(ch)) list = list.concat(R.charsOf(s, k, x => x.gender === 'm' && R.canMarry(x)).map(g => ({ bride: ch, groom: g, mover: ch })));
       }
       for (const m of list) {
         m.to = k; m.odds = m.mover.house === hid ? 1 : last(m.mover) ? (AI.warmth(t.ctrl) ? AI.warmth(t.ctrl).only : 0) : (AI.warmth(t.ctrl) ? AI.warmth(t.ctrl).yes : 0.7);
@@ -935,7 +935,10 @@
         const mover = p => p[2] ? p[1] : p[0];
         const sure = p => mover(p).house === hid || !lastHeir(mover(p));
         const isMine = p => p[1].id === form.mine || p[0].id === form.mine;
-        pairs.sort((a, b) => sure(b) - sure(a) || isMine(b) - isMine(a) || (b[0].role === 'caesar' || b[1].role === 'caesar') - (a[0].role === 'caesar' || a[1].role === 'caesar'));
+        // best first: their spare child comes to you; then your spare child goes to them; then their only heir; last, your own first heir leaving home
+        const myFirst = (R.succLine(s, hid)[0] || {}).id;
+        const cost = p => { const m = mover(p); return m.house === hid ? (m.id === myFirst ? 3 : 1) : lastHeir(m) ? 2 : 0; };
+        pairs.sort((a, b) => isMine(b) - isMine(a) || cost(a) - cost(b) || (b[0].role === 'caesar' || b[1].role === 'caesar') - (a[0].role === 'caesar' || a[1].role === 'caesar'));
         const anyBride = R.HOUSES.some(x => R.charsOf(s, x.id, c => R.canGive(c) || R.canHost(s, c)).length);
         const who = (c, tag) => esc(c.name) + ' (' + (c.role === 'caesar' ? (c.gender === 'f' ? 'Empress · ' : 'Caesar · ') : '') + typeName(c.type) + (tag ? ' · only heir' : '') + ')';
         if (!pairs.length) f += '<span class="ctx">' + (anyBride ? 'No possible match: a daughter weds an unmarried son or Caesar, or an Empress or a daughter first in line takes an unmarried son into her house.' : 'No house has an unmarried daughter yet. Children are born once a Caesar marries, so until then the only match is a commoner (Dynasty panel, −20 approval).') + '</span>';
@@ -1265,7 +1268,7 @@
       '<p>Missions: assassinate a family member, kill a unit, sabotage a city (−1 output), steal a ship from an adjacent sea, kill or turn an enemy Sicarius, or launch a turncoat attack before a battle. A clean success raises his level. A caught Sicarius defects to his victim (or is executed for attacking his own family).</p>' +
       '<h3>The Imperial Watch</h3><p>Any house may station land troops at Noricum. Unmarried heirs may join, bringing Cataphracts; the best of them commands. A Competent or better commander gives +10 defence, Lazy 0, Stupid −10, Insane −20. Legendary commanders raise 2 Limitanei each round, Revered 1.</p>' +
       '<h3>House bonuses</h3>' + T(R.HOUSES.map(h => ['<b>' + h.name + '</b> (' + esc(R.reg(h.cap).name) + ')', '<i>' + h.bonus + '</i>', esc(h.bonusText)])) +
-      '<h3>Interpretations agreed for this edition</h3><ul><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and unmarried.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
+      '<h3>Interpretations agreed for this edition</h3><ul><li>Battles are fought as repeated duels to the end, with a counter-strike for every fallen unit.</li><li>Revolt chances all read "or lower": 20, 30, 40, 50, 70%, automatic below 1.</li><li>A city secures a territory; claimed land without a city reverts to rebels if left empty.</li><li>Hun hordes come every round from round 3; each group rolls its own size and has its own Steppe King.</li><li>Character rolls: above 89 Legendary, above 79 Revered, above 69 Competent, above 39 Lazy, above 19 Stupid, otherwise Insane.</li><li>The opening Caesar is Competent and starts married to a Competent wife; their children are rolled before the first turn, so every house has heirs to marry from the start.</li><li>Praetorian Guard cuts assassination approval penalties by 20%.</li><li>"Settled" means holding a city.</li><li>Governors leave only by swearing to someone else.</li><li>Invaders sack one city, then go home with the plunder; the owner keeps the territory. Ruined cities (output 1) are not raided.</li><li>Retaking your own revolted city counts as a sack.</li><li>An Empress, or the daughter first in line to the throne, may take an unmarried son of another house as husband; he joins her house and their children are hers. Other daughters are given away as brides.</li></ul></div>';
     openModal('Rules of Imperium', 'book', html, null, { kind: 'rules', wide: true });
   }
   U.openRules = openRules;

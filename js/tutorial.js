@@ -31,10 +31,10 @@
   const armyLoc = () => { const by = {}; for (const u of Object.values(S().units)) if (u.owner === P && u.mv > 0 && !u.watch && !u.garrison && u.type !== 'SIC' && !R.isShip(u) && !u.ship && R.reg(u.loc).type === 'land') by[u.loc] = (by[u.loc] || 0) + 1; return Object.keys(by).sort((a, b) => by[b] - by[a])[0] || null; };
   const myBattle = () => { const s = S(); if (s.battle && s.battle.att === P) return s.battle; const b = s.lastBattle; return b && b.att === P && b.round0 === s.round ? b : null; };
   const won = () => { const b = ctx.battle && (S().battles || []).concat(S().lastBattle || []).find(x => x && x.id === ctx.battle); return !!(b && b.result === 'att'); };
-  const brideHouse = () => S().order.filter(k => k !== P && S().houses[k].alive && !S().houses[k].skipped && R.charsOf(S(), k, x => R.canGive(x)).length)
-    .sort((a, b) => spare(b) - spare(a) || R.charsOf(S(), b, x => R.canGive(x)).length - R.charsOf(S(), a, x => R.canGive(x)).length)[0] || null;
-  const spare = k => R.charsOf(S(), k, x => x.role === 'heir').length >= 2; // she is not the house's only heir
-  const children = () => { const c = caesar(); return c ? R.charsOf(S(), P, x => x.parent === c.id && x.alive) : []; };
+  const firstHeir = () => R.succLine(S(), P)[0] || null;
+  const heirOf = () => ctx.heir && S().chars[ctx.heir];
+  const heirWed = () => { const h = heirOf(); return !!(h && h.spouse); };
+  const askBtn = () => { const h = heirOf(); return h ? q('#modalBody [data-a="askall"][data-c="' + h.id + '"]') : null; };
   function bestAttack() {
     const s = S(), cur = sel(); if (!cur || !cur.ids.length) return null;
     const reach = R.reach(s, P, cur.ids); let best = null;
@@ -77,8 +77,8 @@
         act: 'Click the crown button at the top right.' },
       { id: 'dyn-caesar', r: 1, title: 'Caesar', next: 'Next', modal: 'dynasty', back: 'dyn-open', target: '#modalBody .card',
         text: 'This is your Caesar. His <b>type</b> (Legendary, Revered, Competent, Lazy, Stupid or Insane) changes your income, free upkeep and approval.<br><br><b>Death risk</b> grows with age. He is safe in his first two turns, then dies on a roll of 10%, 20%, 35%, 50% and finally 75% each turn. When he dies, the next heir in the line of succession takes the throne.' },
-      { id: 'dyn-wife', r: 1, title: 'No wife, no heirs', next: 'Next', modal: 'dynasty', back: 'dyn-open', target: () => { const b = q('#modalBody [data-a="seek"]'); return b ? b.closest('.card') : null; },
-        text: 'Caesar is <b>unmarried</b>, and only married couples have children. You can <b>marry a commoner</b> at once (−20 approval), or <b>seek a bride from another house</b>. A marriage alliance gives both houses +3 approval, and they <b>cannot attack each other</b> while the couple lives.<br><br>Right now no house has a daughter to offer, because every Caesar starts unmarried. So we will wait, and court a bride next round.' },
+      { id: 'dyn-wife', r: 1, title: 'Your heirs', next: 'Next', modal: 'dynasty', back: 'dyn-open', target: () => { const h = firstHeir(); const b = h && q('#modalBody [data-a="askall"][data-c="' + h.id + '"]'); return b ? b.closest('.card') : null; },
+        text: () => { const k = R.succLine(S(), P); return 'Every house begins with a married Caesar, and their children were born before the first turn. You have <b>' + k.length + ' ' + (k.length === 1 ? 'heir' : 'heirs') + '</b>' + (k.length ? ': ' + k.map(x => esc(x.name) + ' (' + R.TYPE_INFO[x.type].name + ')').join(', ') : '') + '. The eldest son inherits first, then younger sons, then daughters.<br><br>Mind one danger: when Caesar dies, the new Caesar\'s <b>unmarried</b> brothers and sisters leave the court. A married heir keeps the line strong, because their children are born the day they take the throne. A <b>marriage alliance</b> also gives both houses +3 approval, and they <b>cannot attack each other</b> while the couple lives. We will marry off your first heir next round.'; } },
       { id: 'dyn-close', r: 1, title: 'Close the window', modal: ['dynasty'], target: '#modalX', done: () => !modal(),
         text: 'You can come back to your dynasty at any time.', act: 'Close the window with the × in its top corner.' },
       { id: 'rec-open', r: 1, title: 'Raise an army', target: '.ri[data-k="rec"]', done: () => modal() === 'recruit',
@@ -107,7 +107,7 @@
       // ---------------------------------------------------------- round 2
       { id: 'envoy2', r: 2, title: 'An envoy arrives', skip: () => !R.pendingFor(S(), P).length, done: () => !R.pendingFor(S(), P).length,
         target: () => modal() === 'diplo' ? '#modalBody .prop' : '#bDip',
-        text: 'Another house has sent you a proposal. A marriage offer is a gift: it brings an alliance and heirs.',
+        text: 'Another house has sent you a proposal. A marriage brings an alliance: both houses gain approval and may not attack each other while the couple lives.',
         act: 'Answer it with Accept or Decline (click the scroll button at the top if the window is closed).' },
       { id: 'r2', r: 2, title: 'Round 2', next: 'Next', target: '#stDen',
         text: () => 'Your taxes came in: you hold <b>' + den() + ' denarii</b>.<br><br>Your Caesar is in his second turn. From his third, a death roll is made at the start of each of your turns, and the chronicle records it.' },
@@ -143,27 +143,18 @@
         target: '#panel [data-a="found"]', done: () => !!S().regions[ctx.region].city, check: () => (sel() && sel().rid === ctx.region) ? null : 'found-sel',
         text: () => 'A city costs ' + R.buildCost + ' denarii. It starts at an output of 3 (3 denarii a turn) and can be grown to 10 by investing. A city keeps the land yours even with no army on guard, and you need one in every territory to win.',
         act: 'Click Found a city.' },
-      { id: 'marry-open', r: 2, title: 'Seek a marriage alliance', skip: () => married() || !brideHouse(), enter: () => { ctx.bride = brideHouse(); ctx.log0 = S().log.length; }, target: '#bDip', done: () => modal() === 'diplo',
-        text: 'Last round the other houses married, and now they have daughters. A <b>marriage alliance</b> gives your Caesar a wife and heirs, gives both houses +3 approval, and bars them from attacking each other while the couple lives.',
-        act: 'Click the scroll button at the top right to open Diplomacy.' },
-      { id: 'marry-house', r: 2, title: 'Choose a house', skip: () => married() || !ctx.bride, modal: 'diplo', back: 'marry-open',
-        target: () => '[data-k="marriage"][data-to="' + ctx.bride + '"]', done: () => !!q('#modalBody .form select[name="pair"]'),
-        text: () => 'Each card is a rival house: its lands, cities, army, treasury, approval and Caesar. <b>House ' + esc(S().houses[ctx.bride].name) + '</b> has an unmarried daughter.',
-        act: () => 'Click Marriage on House ' + S().houses[ctx.bride].name + '\'s card.' },
-      { id: 'marry-send', r: 2, title: 'Propose the match', skip: () => married() || !ctx.bride, modal: 'diplo', back: 'marry-open', target: '#modalBody [data-send]',
-        done: () => { if (married()) return true; const d = S().log.slice(ctx.log0 || 0).some(e => /declines/.test(e.t) && /Aurelian/.test(e.t)); if (d) ctx.refused = true; return d; },
-        text: 'Choose the couple from the list (your Caesar should be the groom) and send the envoy. CPU houses answer at once; human players answer on their own turn.',
-        act: 'Click Propose.' },
-      { id: 'marry-result', r: 2, title: () => married() ? 'A wedding!' : 'Refused', next: 'Next', skip: () => !ctx.bride || (!married() && !ctx.refused),
-        text: () => married() ? 'House ' + esc(S().houses[ctx.bride].name) + ' agreed. Your Caesar is married, his children were born at once (see the chronicle), and the alliance lasts as long as the couple lives.' : 'House ' + esc(S().houses[ctx.bride].name) + ' refused. Even a house that can spare a daughter may say no; the chronicle shows any reason it gives. You could court another house, but let us take the sure road.' },
-      { id: 'commoner-open', r: 2, title: 'Marry a commoner', skip: () => married(), target: () => modal() && modal() !== 'dynasty' ? '#modalX' : '#bDyn', done: () => modal() === 'dynasty',
-        text: 'Without a wife there will be no heirs, and from next turn your Caesar may die. A commoner bride costs 20 approval, but children are born at once.',
+      { id: 'marry-open', r: 2, title: 'Marry off your heir', skip: () => { const h = firstHeir(); return !h || !!h.spouse; },
+        enter: () => { ctx.heir = firstHeir() && firstHeir().id; ctx.log0 = S().log.length; ctx.refused = false; },
+        target: () => modal() && modal() !== 'dynasty' ? '#modalX' : '#bDyn', done: () => modal() === 'dynasty' || heirWed(),
+        text: () => 'From next turn your Caesar faces a death roll. Let us marry your first heir, <b>' + esc(heirOf().name) + '</b>, so the line is ready.',
         act: () => modal() && modal() !== 'dynasty' ? 'Close this window, then click the crown button to open your dynasty.' : 'Click the crown button to open your dynasty.' },
-      { id: 'commoner', r: 2, title: 'Marry a commoner', skip: () => married(), modal: ['dynasty', 'confirm'], back: 'commoner-open',
-        target: () => modal() === 'confirm' ? '#cbYes' : '#modalBody [data-a="commoner"][data-c="' + caesar().id + '"]', done: () => married(),
-        text: 'The people will grumble, but the line will be safe.', act: 'Click Marry a commoner, then confirm.' },
-      { id: 'heirs', r: 2, title: 'Heirs', next: 'Next', skip: () => !married(),
-        text: () => { const k = children(); return 'Your Caesar has <b>' + k.length + ' ' + (k.length === 1 ? 'child' : 'children') + '</b>' + (k.length ? ': ' + k.map(x => esc(x.name) + ' (' + R.TYPE_INFO[x.type].name + ')').join(', ') : '') + '. Each child\'s type was rolled, limited by the types of both parents.<br><br>The eldest son inherits first, then younger sons, then daughters. Daughters can be married into other houses to bind them to you, and sons can be sent to command the Imperial Watch.'; } },
+      { id: 'marry-ask', r: 2, title: 'Ask every house', skip: () => !heirOf() || heirWed(), modal: 'dynasty', back: 'marry-open',
+        target: () => askBtn() ? '#modalBody [data-a="askall"][data-c="' + ctx.heir + '"]' : null,
+        done: () => { if (heirWed()) return true; const no = S().log.slice(ctx.log0 || 0).some(e => /declines/.test(e.t) && /Aurelian/.test(e.t)); const b = askBtn(); if (no && b && !b.disabled) { ctx.refused = true; return true; } return false; },
+        text: () => '<b>Ask all</b> sends an envoy to every CPU house that has a match for ' + esc(heirOf().name) + ', likeliest first, and stops at the first yes. CPU houses answer at once; human players answer on their own turn.<br><br>To pick one particular match instead, use the <b>Alliance</b> button here or the Diplomacy window.',
+        act: () => 'Click Ask all on ' + esc(heirOf().name) + '\'s card.' },
+      { id: 'marry-result', r: 2, title: () => heirWed() ? 'A wedding!' : 'Refused', next: 'Next', skip: () => !heirOf() || (!heirWed() && !ctx.refused),
+        text: () => { const h = heirOf(); if (!heirWed()) return 'Every house refused this time. You can ask again next round, or marry ' + esc(h.name) + ' to a commoner (−20 approval) with the Commoner button.'; const sp = S().chars[h.spouse]; const t = sp && S().houses[sp.origin]; return esc(h.name) + ' weds <b>' + esc(sp ? sp.name : '') + '</b>' + (t ? ' of House ' + esc(t.name) : '') + '. Your houses are bound in alliance while the couple lives, and when ' + esc(h.name) + ' takes the throne, their children will be born that very day.'; } },
       { id: 'close2', r: 2, title: 'Close the window', skip: () => !modal(), target: '#modalX', done: () => !modal(), text: 'Back to the map.', act: 'Close the window.' },
       { id: 'end2', r: 2, title: 'End round 2', target: '#endTurn', done: () => othersTurn() || S().round > 2,
         text: 'Well done. End your turn to collect taxes' + ' and let your rivals move.', act: 'Click End turn.' },

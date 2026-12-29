@@ -280,6 +280,16 @@
     }
     // shuffle nothing: turn order follows the manual's list
     log(S, null, 'laurel', 'The civil wars begin. ' + S.order.map(id => 'House ' + S.houses[id].name).join(', ') + ' contend for the purple.', { big: true });
+    // every Caesar starts married to a Competent wife, and their children are rolled before the first turn,
+    // so each house has heirs to marry from the start (all-human games included)
+    for (const id of S.order) {
+      const h = S.houses[id]; if (h.skipped) continue;
+      const c = S.chars[h.caesar];
+      const w = makeChar(S, id, 'f', 'competent', { role: 'spouse', origin: id, spouse: c.id });
+      c.spouse = w.id;
+      R.rollChildren(S, c);
+    }
+    S.fx = [];
     const skipped = HOUSES.filter(h => S.houses[h.id].skipped);
     if (skipped.length) log(S, null, 'shield', 'Absent houses (' + skipped.map(h => h.name).join(', ') + ') hold their capitals with garrisons and send Limitanei to the Imperial Watch.');
     beginTurn(S);

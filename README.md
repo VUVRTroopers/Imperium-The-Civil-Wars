@@ -11,7 +11,7 @@ A browser version of the Roman grand-strategy board game. Open `index.html` in a
   - When it ends, the match is yours to finish. You can skip a step or end the tutorial at any time.
   - A tutorial in progress never overwrites your saved game.
 - **Setup screen.** Each of the eight houses can be set to *Off*, *Human*, or CPU *Easy* / *Normal* / *Hard*. Pick a religion for each house; for CPUs, the dice button lets them choose their own.
-- **Marriages and CPUs.** Easy and Normal CPU houses are generous to human suitors: they accept most proposals (95% and 90%), and sometimes part even with their only heir (60% and 35%), which can leave their own line without a successor. Hard houses weigh each proposal and never give away their only heir. Every CPU house with a daughter to spare offers her first to a house whose Caesar is unmarried.
+- **Marriages and CPUs.** Easy and Normal CPU houses are generous to human suitors: they accept most proposals (95% and 90%), and sometimes part even with their only heir (60% and 35%), which can leave their own line without a successor. Hard houses weigh each proposal and never give away their only heir. Every CPU house with a daughter to spare offers her first to a house whose Caesar is unmarried, and CPU houses court brides for their first heir (asking any one house at most once every three rounds).
 - **Keeping your line alive.** A Caesar is safe for two turns, then may die each turn (10%, 20%, 35%, 50%, then 75%), and when Caesar dies, unmarried brothers and sisters of the heir leave the court. The Dynasty button and the Marry chip in the bottom bar turn red when your house hangs on one unmarried Caesar who may die next turn, and a warning appears when your first heir should marry before Caesar dies. *Ask every house* in the Dynasty panel proposes to every CPU house that has a match, likeliest first, until one says yes.
 - **Houses set to Off** are skipped, as the "smaller parties" rules describe:
   - Their capital holds 1 Cataphract and 3 Limitanei.
@@ -66,7 +66,7 @@ Below the buttons a line shows the graphics card in use, the drawing size and th
   - A wave comes every round from round 3: 1 group, then 2 from round 6, 3 from round 9 and 4 from round 12.
   - Each group rolls its own size and has its own Steppe King.
 - **Character rolls** are used as written: 90+ Legendary, 80+ Revered, 70+ Competent, 40+ Lazy, 20+ Stupid, otherwise Insane.
-- **Each house starts** with a Competent, unmarried Caesar.
+- **Each house starts** with a Competent Caesar married to a Competent wife (no approval cost). Their children are rolled before the first turn, so every house, human or CPU, has heirs to marry from the start. (Changed from the earlier unmarried start, which left all-human games with nobody to marry.)
 - **Praetorian Guard** cuts the approval lost to assassinations by 20%.
 - **Victory:**
   - Every surviving house must be sworn to one emperor.

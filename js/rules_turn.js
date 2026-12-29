@@ -189,7 +189,12 @@
     if (bride.role === 'caesar' && !bride.hadChildren) rollChildren(S, bride);
     return groom;
   }
-  R.marry = marry;
+  // once someone marries, other offers for them lapse (they could no longer be honoured)
+  R.marry = (S, aId, partner, homeBride) => {
+    const r = marry(S, aId, partner, homeBride);
+    S.proposals = S.proposals.filter(p => p.kind !== 'marriage' || (S.chars[p.bride] && !S.chars[p.bride].spouse && S.chars[p.groom] && !S.chars[p.groom].spouse));
+    return r;
+  };
   R.canMarry = c => c && c.alive && !c.spouse && (c.role === 'caesar' || c.role === 'heir');
   R.canGive = c => c && c.alive && !c.spouse && c.role === 'heir' && c.gender === 'f';
   // the heirs in the order they would succeed today: the Caesar's own children first, sons before daughters, eldest first

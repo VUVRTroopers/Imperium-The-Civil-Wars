@@ -144,6 +144,16 @@
       const urgent = c.reign >= 2 || !charsOf(S, hid, x => x.role === 'heir').length;
       if (!waiting && !m.done.commoner && (urgent || (!left && rand() > d.slack))) { m.done.commoner = true; return { type: 'marryCommoner', char: c.id }; }
     }
+    // seek a bride for the first heir, so his children are born the day he succeeds and his brothers and sisters stay at court
+    const heir = R.succLine(S, hid)[0];
+    if (c.spouse && heir && heir.gender === 'm' && !heir.spouse && !m.done.heirBride && (c.reign >= 1 || rand() < 0.5)) {
+      m.done.heirBride = true;
+      const cands = S.order.filter(k => k !== hid && H(S, k).alive && !H(S, k).skipped).map(k => ({ k, b: charsOf(S, k, x => R.canGive(x)).sort((a, b) => R.rank(b.type) - R.rank(a.type))[0], human: H(S, k).ctrl === 'human' })).filter(x => x.b);
+      // ask each house at most once every 3 rounds, so human players are not pestered every turn
+      const P = PM(hid); P.heirAsk = P.heirAsk || {};
+      const fresh = cands.filter(x => !(S.round - (P.heirAsk[x.k] || -9) < 3) && !S.proposals.some(p => p.from === hid && p.to === x.k && p.kind === 'marriage'));
+      if (fresh.length) { const x = fresh.sort((a, b) => R.rank(b.b.type) - R.rank(a.b.type))[0]; P.heirAsk[x.k] = S.round; return { type: 'propose', to: x.k, kind: 'marriage', bride: x.b.id, groom: heir.id }; }
+    }
     // offer a daughter to a strong neighbour (binding alliance)
     if (!m.done.offerBride && S.round >= 2) {
       m.done.offerBride = true;
