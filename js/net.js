@@ -3,7 +3,10 @@
   'use strict';
   const NET = {};
   const PREFIX = 'imperium-civilwars-';
-  let peer = null, conns = {}, hostConn = null;
+  let peer = null, conns = {}, hostConn = null, beat = null, seen = {};
+  // WebRTC often never reports a closed tab, so both sides check in every few seconds and treat silence as leaving
+  const BEAT_MS = 3000, LOST_MS = 15000;
+  function stopBeat() { if (beat) clearInterval(beat); beat = null; seen = {}; }
   NET.available = () => typeof root.Peer === 'function' && typeof root.RTCPeerConnection === 'function';
   function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 6; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
   function guard(on, ms) { // the broker may be unreachable (blocked network or sandboxed page)
@@ -16,16 +19,22 @@
     try { peer = new root.Peer(PREFIX + code, { debug: 0 }); } catch (e) { on.error(e); return; }
     t = guard(on);
     peer.on('open', () => { NET.opened = true; clearTimeout(t); NET.code = code; on.open(code); });
+    const drop = id => { const c = conns[id]; if (!c) return; delete conns[id]; delete seen[id]; try { c.close(); } catch (e) { /* gone */ } on.leave(id); };
     peer.on('connection', conn => {
-      conn.on('open', () => { conns[conn.peer] = conn; });
+      conn.on('open', () => { conns[conn.peer] = conn; seen[conn.peer] = Date.now(); });
       conn.on('data', d => {
         if (!d || typeof d !== 'object') return;
+        seen[conn.peer] = Date.now();
+        if (d.t === 'pong') return;
+        if (d.t === 'bye') { drop(conn.peer); return; }
         if (d.t === 'hello') on.join(conn.peer, String(d.name || 'Player').slice(0, 24));
         else on.msg(conn.peer, d);
       });
-      conn.on('close', () => { delete conns[conn.peer]; on.leave(conn.peer); });
-      conn.on('error', () => { /* close follows */ });
+      conn.on('close', () => drop(conn.peer));
+      conn.on('error', () => { /* close or silence follows */ });
     });
+    stopBeat();
+    beat = setInterval(() => { const now = Date.now(); for (const id in conns) { if (now - (seen[id] || now) > LOST_MS) drop(id); else NET.send(id, { t: 'ping' }); } }, BEAT_MS);
     peer.on('error', e => { clearTimeout(t); on.error(e); });
     peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
   };
@@ -34,11 +43,22 @@
     let t;
     try { peer = new root.Peer(undefined, { debug: 0 }); } catch (e) { on.error(e); return; }
     t = guard(on);
+    let closed = false;
+    const lost = () => { if (closed) return; closed = true; stopBeat(); on.close(); };
     peer.on('open', () => {
       hostConn = peer.connect(PREFIX + String(code).trim().toUpperCase(), { reliable: true });
-      hostConn.on('open', () => { NET.opened = true; clearTimeout(t); NET.myId = peer.id; hostConn.send({ t: 'hello', name }); on.open(peer.id); });
-      hostConn.on('data', d => { if (d && typeof d === 'object') on.msg(d); });
-      hostConn.on('close', () => on.close());
+      hostConn.on('open', () => {
+        NET.opened = true; clearTimeout(t); NET.myId = peer.id; hostConn.send({ t: 'hello', name }); on.open(peer.id);
+        seen.host = Date.now(); stopBeat(); seen.host = Date.now();
+        beat = setInterval(() => { if (Date.now() - seen.host > LOST_MS) lost(); }, BEAT_MS);
+      });
+      hostConn.on('data', d => {
+        if (!d || typeof d !== 'object') return;
+        seen.host = Date.now();
+        if (d.t === 'ping') { NET.toHost({ t: 'pong' }); return; }
+        on.msg(d);
+      });
+      hostConn.on('close', lost);
       hostConn.on('error', e => on.error(e));
     });
     peer.on('error', e => { clearTimeout(t); on.error(e); });
@@ -47,7 +67,9 @@
   NET.broadcast = data => { for (const k in conns) NET.send(k, data); };
   NET.toHost = data => { if (hostConn && hostConn.open) try { hostConn.send(data); } catch (e) { /* dropped */ } };
   NET.peers = () => Object.keys(conns).filter(k => conns[k].open);
-  NET.close = function () { try { if (peer) peer.destroy(); } catch (e) { /* ignore */ } peer = null; conns = {}; hostConn = null; NET.role = null; NET.code = null; NET.opened = false; };
+  // a guest closing the tab says goodbye, so the host hands the house to a CPU at once
+  root.addEventListener('pagehide', () => { if (NET.role === 'client') NET.toHost({ t: 'bye' }); });
+  NET.close = function () { if (NET.role === 'client') NET.toHost({ t: 'bye' }); stopBeat(); try { if (peer) peer.destroy(); } catch (e) { /* ignore */ } peer = null; conns = {}; hostConn = null; NET.role = null; NET.code = null; NET.opened = false; };
   NET.explain = function (e) {
     const t = e && e.type;
     if (t === 'peer-unavailable') return 'No game with that code. Check the code and that the host is still waiting.';
