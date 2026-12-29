@@ -266,6 +266,7 @@
     $('oMsg').textContent = 'Contacting the matchmaking service…';
     GM.mode = 'host'; GM.lobby = { players: {}, code: null };
     NET.host({
+      retry: (n, of) => { const m = $('oMsg'); if (m) m.textContent = 'No answer from the matchmaking service yet. Trying again (' + n + ' of ' + of + ')…'; },
       open: code => { GM.lobby.code = code; hostLobbyPanel(); renderSetup = U.setup(setupCfg, { online: 'host', seatInfo: hostSeatInfo, onChange: sendLobby }); sendLobby(); },
       join: (peer, name) => {
         if (GM.S) { NET.send(peer, { t: 'full', msg: 'The game has already started.' }); return; }
@@ -377,6 +378,7 @@
     $('oMsg').textContent = 'Connecting…';
     GM.mode = 'client'; GM.lobby = { seats: null, code: code.trim().toUpperCase(), name };
     NET.join(code, name, {
+      retry: (n, of) => { const m = $('oMsg'); if (m) m.textContent = 'No answer from the matchmaking service yet. Trying again (' + n + ' of ' + of + ')…'; },
       open: id => { GM.myId = id; clientLobbyPanel(); },
       msg: onClientMsg,
       close: () => {

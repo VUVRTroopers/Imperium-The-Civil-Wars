@@ -10,9 +10,21 @@
   NET.available = () => typeof root.Peer === 'function' && typeof root.RTCPeerConnection === 'function';
   function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 6; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
   function guard(on, ms) { // the broker may be unreachable (blocked network or sandboxed page)
-    return setTimeout(() => { if (!NET.opened) on.error({ type: 'timeout' }); }, ms || 12000);
+    return setTimeout(() => { if (!NET.opened) on.error({ type: 'timeout' }); }, ms || 20000);
   }
-  NET.host = function (on) {
+  // a broker hiccup is common: try again a couple of times before giving up
+  const RETRY = { 'timeout': 1, 'server-error': 1, 'socket-error': 1, 'network': 1, 'socket-closed': 1 };
+  function retrying(start, on, tries) {
+    const total = tries == null ? 2 : tries; let left = total;
+    const wrap = Object.assign({}, on, { error: e => {
+      if (!NET.opened && left > 0 && e && RETRY[e.type]) { left--; if (on.retry) on.retry(total - left + 1, total + 1); setTimeout(() => start(wrap), 1500); return; }
+      on.error(e);
+    } });
+    start(wrap);
+  }
+  NET.host = on => retrying(hostOnce, on);
+  NET.join = (code, name, on) => retrying(o => joinOnce(code, name, o), on);
+  function hostOnce(on) {
     NET.close(); NET.role = 'host'; NET.opened = false;
     const code = newCode();
     let t;
@@ -37,8 +49,8 @@
     beat = setInterval(() => { const now = Date.now(); for (const id in conns) { if (now - (seen[id] || now) > LOST_MS) drop(id); else NET.send(id, { t: 'ping' }); } }, BEAT_MS);
     peer.on('error', e => { clearTimeout(t); on.error(e); });
     peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* ignore */ } });
-  };
-  NET.join = function (code, name, on) {
+  }
+  function joinOnce(code, name, on) {
     NET.close(); NET.role = 'client'; NET.opened = false;
     let t;
     try { peer = new root.Peer(undefined, { debug: 0 }); } catch (e) { on.error(e); return; }
@@ -62,7 +74,7 @@
       hostConn.on('error', e => on.error(e));
     });
     peer.on('error', e => { clearTimeout(t); on.error(e); });
-  };
+  }
   NET.send = (id, data) => { const c = conns[id]; if (c && c.open) try { c.send(data); } catch (e) { /* dropped */ } };
   NET.broadcast = data => { for (const k in conns) NET.send(k, data); };
   NET.toHost = data => { if (hostConn && hostConn.open) try { hostConn.send(data); } catch (e) { /* dropped */ } };
@@ -75,7 +87,11 @@
     if (t === 'peer-unavailable') return 'No game with that code. Check the code and that the host is still waiting.';
     if (t === 'unavailable-id') return 'That room code is taken. Try hosting again.';
     if (t === 'browser-incompatible') return 'This browser cannot make peer-to-peer connections.';
-    return 'Could not reach the online matchmaking service. Online play needs an internet connection and does not work inside sandboxed previews — open the downloaded game files in a browser instead.';
+    let framed = false; try { framed = root.top !== root.self; } catch (x) { framed = true; }
+    const code = ' (error: ' + (t || 'unknown') + ')';
+    if (framed) return 'This page is shown inside another site, which blocks online play. Open the game in its own browser tab.' + code;
+    if (t === 'webrtc' || t === 'negotiation-failed') return 'The connection between the two players failed. A firewall or VPN may block direct connections; try another network.' + code;
+    return 'Could not reach the matchmaking service (0.peerjs.com) after three tries. Something on this computer or network is blocking it: an ad blocker or privacy extension, a VPN, or a school or office firewall. Try turning extensions off for this site, another browser, or another network such as a phone hotspot.' + code;
   };
   root.IMP_NET = NET;
 })(typeof window !== 'undefined' ? window : globalThis);
