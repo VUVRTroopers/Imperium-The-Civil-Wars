@@ -193,7 +193,10 @@
   function buildPost() {
     if (!renderer.capabilities.isWebGL2) { quality = 'low'; return; } // multisampled render targets need WebGL2
     const rt = o => new THREE.WebGLRenderTarget(4, 4, o || { depthBuffer: false });
-    post = { rt: rt({ samples: gpu.software ? 0 : 4 }), h: rt(), q1: rt(), q2: rt(), e1: rt(), e2: rt() };
+    // the scene target needs a 24-bit depth buffer: three.js gives a depth-only target 16 bits, which cannot keep the
+    // board and the ocean plane beneath it apart from far away (they fight through each other in bands). A stencil
+    // buffer makes it allocate DEPTH24_STENCIL8.
+    post = { rt: rt({ samples: gpu.software ? 0 : 4, stencilBuffer: true }), h: rt(), q1: rt(), q2: rt(), e1: rt(), e2: rt() };
     post.bright = fsMat('precision highp float; uniform sampler2D tDiffuse; uniform float uThr; varying vec2 vUv; void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(uThr, uThr + 0.3, l), 1.0); }',
       { tDiffuse: { value: null }, uThr: { value: 0.8 } });
     post.blur = fsMat('precision highp float; uniform sampler2D tDiffuse; uniform vec2 uDir; varying vec2 vUv; void main(){ vec3 s = texture2D(tDiffuse, vUv).rgb * 0.227027; s += (texture2D(tDiffuse, vUv + uDir * 1.3846).rgb + texture2D(tDiffuse, vUv - uDir * 1.3846).rgb) * 0.316216; s += (texture2D(tDiffuse, vUv + uDir * 3.2308).rgb + texture2D(tDiffuse, vUv - uDir * 3.2308).rgb) * 0.070270; gl_FragColor = vec4(s, 1.0); }',
@@ -1691,6 +1694,10 @@
       else { const a = shakeAmp * (1 - k) * (1 - k) * d / 220; camera.position.x += (Math.random() - 0.5) * a; camera.position.y += (Math.random() - 0.5) * a; camera.position.z += (Math.random() - 0.5) * a; }
     }
     camera.lookAt(target);
+    // keep the near plane in step with the zoom: depth precision depends on far/near, and nothing comes closer to the
+    // camera than about half its distance to the board
+    const nn = Math.max(4, d * 0.2);
+    if (Math.abs(camera.near - nn) > nn * 0.05) { camera.near = nn; camera.updateProjectionMatrix(); }
   }
   Bd.shake = (amp, dur) => { if (amp > shakeAmp || tNow - shakeT0 > shakeDur * 0.5) { shakeAmp = amp; shakeT0 = tNow; shakeDur = dur || 0.5; } };
   let idle = false;
