@@ -260,7 +260,8 @@
       addAppr(S, killerOwner, vo === 'rebels' ? 3 : 1, 'Kill'); kh.stats.kills++;
       if (kh.religion === 'imperial') kh.denarii += 1;
     }
-    if (vh && !vh.skipped) { addAppr(S, vo, killerOwner === 'rebels' ? -4 : -2, 'Loss'); vh.stats.losses++; }
+    // troops given to the Imperial Watch belong to the Watch now: their deaths cost the house that sent them no approval
+    if (vh && !vh.skipped) { if (!victim.watch) addAppr(S, vo, killerOwner === 'rebels' ? -4 : -2, 'Loss'); vh.stats.losses++; }
   }
 
   R.battleRound = function (S) {
