@@ -270,5 +270,32 @@
     return E('Unknown command ' + cmd.type);
   };
 
+  // A marriage offer that events have overtaken (a daughter offered as a bride has since taken the throne, a partner
+  // has died or married) lapses at once, with a line in the chronicle, rather than waiting with words that are no
+  // longer true. Checked after every command, since successions and deaths happen inside them.
+  function lapseReason(S, p) {
+    const b = S.chars[p.bride], g = S.chars[p.groom];
+    if (!b || !b.alive) return (b ? b.name : 'the bride') + ' has died';
+    if (!g || !g.alive) return (g ? g.name : 'the groom') + ' has died';
+    if (b.spouse || g.spouse) return (b.spouse ? b : g).name + ' is already married';
+    if (p.home !== 'bride' && b.role === 'caesar') return b.name + ' now rules House ' + H(S, b.house).name + ' and cannot leave it';
+    if (p.home !== 'bride' && g.role !== 'caesar' && g.role !== 'heir') return g.name + ' can no longer marry';
+    if (p.home === 'bride' && g.role === 'caesar') return g.name + ' now rules House ' + H(S, g.house).name + ' and cannot leave it';
+    return null;
+  }
+  function lapseOffers(S) {
+    if (!S.proposals || !S.proposals.length) return;
+    S.proposals = S.proposals.filter(p => {
+      if (p.kind !== 'marriage') return true;
+      if (validProposal(S, p.from, p).ok) return true;
+      const a = H(S, p.from), b = H(S, p.to), why = lapseReason(S, p);
+      if (a && b) log(S, p.to, 'scroll', 'The marriage offer from House ' + a.name + ' to House ' + b.name + ' lapses' + (why ? ': ' + why : '') + '.', { diplo: true });
+      return false;
+    });
+  }
+  R.lapseOffers = lapseOffers;
+  const exec0 = R.exec;
+  R.exec = function (S, cmd) { const r = exec0(S, cmd); lapseOffers(S); return r; };
+
   R.pendingFor = (S, hid) => S.proposals.filter(p => p.to === hid);
 })(typeof window !== 'undefined' ? window : globalThis);
